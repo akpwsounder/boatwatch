@@ -10,7 +10,7 @@ SNOOZE_MIN = 15    # quiet time after you tap Silence
 STALE_MIN = 5      # alarm if the station stops sending data
 ACK = os.path.expanduser("~/wind_ack")
 
-state = {"gust": None, "wind": None, "last": None}
+state = {"gust": None, "wind": None, "last": None, "max_gust": None}
 lock = threading.Lock()
 
 def run(*cmd):
@@ -19,6 +19,12 @@ def run(*cmd):
     except Exception as e:
         print("command failed:", cmd, e, flush=True)
 
+def bg(*cmd):
+    threading.Thread(target=run, args=cmd, daemon=True).start()
+
+def fmt(v):
+    return "-" if v is None else "%d" % round(v)
+
 def kt(fields, name):
     v = fields.get(name)
     try:
@@ -26,14 +32,22 @@ def kt(fields, name):
     except (TypeError, ValueError):
         return None
 
+def show_status(title, content):
+    bg("termux-notification", "--id", "windstatus", "--title", title,
+       "--content", content, "--ongoing", "--alert-once", "--priority", "low")
+
 def handle(fields):
+    g = kt(fields, "windgustmph")
+    w = kt(fields, "windspeedmph")
     with lock:
-        state["gust"] = kt(fields, "windgustmph")
-        state["wind"] = kt(fields, "windspeedmph")
-        state["last"] = time.time()
-    g, w = state["gust"], state["wind"]
-    print(time.strftime("%H:%M:%S"), "wind", None if w is None else round(w, 1),
-          "kt, gust", None if g is None else round(g, 1), "kt", flush=True)
+        state["gust"], state["wind"], state["last"] = g, w, time.time()
+        if g is not None and (state["max_gust"] is None or g > state["max_gust"]):
+            state["max_gust"] = g
+        mg = state["max_gust"]
+    print(time.strftime("%H:%M:%S"), "wind", fmt(w), "kt, gust", fmt(g), "kt", flush=True)
+    show_status("Wind %s kt, gust %s kt" % (fmt(w), fmt(g)),
+                "Max gust %s kt. Alarm at %d/%d. Updated %s"
+                % (fmt(mg), GUST_KT, SUSTAINED_KT, time.strftime("%H:%M")))
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
@@ -95,6 +109,8 @@ def alarm_loop():
             print("Pausing %d minutes" % REPEAT_MIN, flush=True)
 
 threading.Thread(target=alarm_loop, daemon=True).start()
+show_status("Wind alarm running", "Waiting for station data. Alarm at %d/%d"
+            % (GUST_KT, SUSTAINED_KT))
 print("Listening on port %d. Alarm at %.0f kt gust or %.0f kt sustained"
       % (PORT, GUST_KT, SUSTAINED_KT), flush=True)
 http.server.ThreadingHTTPServer(("", PORT), Handler).serve_forever()

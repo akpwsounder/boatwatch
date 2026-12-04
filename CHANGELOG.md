@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-04 | Phone | wind.py 4 | **Live status notification** with wind, gust, max gust and the time of the last reading. Wind-Stop clears it too. |
 | 2026-12-04 | Phone | buttons 1 | **Home screen buttons** (Termux:Widget): Wind-15-10, Wind-20-15, Wind-25-20, Wind-30-25 and Wind-Stop. |
 | 2026-12-04 | Phone | wind.py 3 | **Calmer alarm:** about a minute of alarm, then a 5 minute pause while it stays windy. Volume 10 of 15, the notification can be swiped away, and the no-data alarm waits for the station's first reading. |
 | 2026-12-04 | Phone | wind.py 2 | Alarms on **gust or sustained wind**, with two limits, gust first (15 and 10 kt by default). |

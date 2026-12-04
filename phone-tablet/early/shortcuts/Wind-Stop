@@ -1,5 +1,6 @@
 #!/data/data/com.termux/files/usr/bin/bash
 pkill -f wind.py
 termux-notification-remove windalarm
+termux-notification-remove windstatus
 termux-wake-unlock
 echo Wind alarm stopped
