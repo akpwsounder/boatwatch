@@ -1,0 +1,4 @@
+# The installers pack every script onto a few very long lines. Read phone-tablet/src/ for changes.
+phone-tablet/boatwatch_setup.py -diff
+phone-tablet/early/install_*.py -diff
+phone-tablet/early/icon_install.py -diff

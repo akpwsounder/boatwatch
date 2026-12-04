@@ -1,0 +1,13 @@
+# BoatWatch change log
+
+Every saved version of every BoatWatch file, newest first. Updated with every change.
+
+- **Phone and tablet:** `phone-tablet/boatwatch_setup.py`, the installer you download. Before it existed, the phone was set up with the separate files in `phone-tablet/early/`.
+- **Pi:** `pi/boatwatch.py` runs on the Raspberry Pi; `pi/boatwatch_link_setup.py` sets up a phone or tablet to follow it.
+- **Tools:** `tools/wind_vs_forecast.py` runs on a computer.
+
+Each row is one commit. Dates before 2026-12-08b are approximate; the order is exact.
+
+| Date | Part | Version | Changes |
+|---|---|---|---|
+| 2026-12-04 | Phone | wind.py 1 | **First wind alarm** (`wind.py`): listens on port 8080 for the Ecowitt console's uploads and alarms (notification, vibration and a spoken alarm) when gusts reach a limit in knots. Silence quiets it for 15 minutes, and it alarms if the station stops sending for 5 minutes. |
