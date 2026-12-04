@@ -1,6 +1,7 @@
 import http.server, urllib.parse, subprocess, threading, time, os, sys
 
-THRESHOLD_KT = float(sys.argv[1]) if len(sys.argv) > 1 else 25.0
+GUST_KT = float(sys.argv[1]) if len(sys.argv) > 1 else 15.0
+SUSTAINED_KT = float(sys.argv[2]) if len(sys.argv) > 2 else 10.0
 PORT = 8080
 SNOOZE_MIN = 15   # quiet time after you tap Silence
 STALE_MIN = 5     # alarm if the station stops sending data
@@ -53,12 +54,16 @@ def alarm_loop():
             snooze_until = time.time() + SNOOZE_MIN * 60
             run("termux-notification-remove", "windalarm")
         with lock:
-            gust, last = state["gust"], state["last"]
-        reason = None
+            gust, wind, last = state["gust"], state["wind"], state["last"]
+        reasons = []
         if time.time() - last > STALE_MIN * 60:
-            reason = "No data from weather station"
-        elif gust is not None and gust >= THRESHOLD_KT:
-            reason = "Gust %d knots" % round(gust)
+            reasons.append("No data from weather station")
+        else:
+            if gust is not None and gust >= GUST_KT:
+                reasons.append("Gust %d knots" % round(gust))
+            if wind is not None and wind >= SUSTAINED_KT:
+                reasons.append("Sustained wind %d knots" % round(wind))
+        reason = ". ".join(reasons)
         if reason and time.time() >= snooze_until:
             run("termux-notification", "--id", "windalarm", "--title", "WIND ALARM",
                 "--content", reason, "--priority", "max", "--ongoing",
@@ -68,5 +73,6 @@ def alarm_loop():
             run("termux-tts-speak", "-s", "ALARM", "Wind alarm. " + reason)
 
 threading.Thread(target=alarm_loop, daemon=True).start()
-print("Listening on port %d, alarm at %.0f knot gusts" % (PORT, THRESHOLD_KT), flush=True)
+print("Listening on port %d. Alarm at %.0f kt gust or %.0f kt sustained"
+      % (PORT, GUST_KT, SUSTAINED_KT), flush=True)
 http.server.ThreadingHTTPServer(("", PORT), Handler).serve_forever()

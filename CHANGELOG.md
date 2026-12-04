@@ -10,4 +10,5 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-04 | Phone | wind.py 2 | Alarms on **gust or sustained wind**, with two limits, gust first (15 and 10 kt by default). |
 | 2026-12-04 | Phone | wind.py 1 | **First wind alarm** (`wind.py`): listens on port 8080 for the Ecowitt console's uploads and alarms (notification, vibration and a spoken alarm) when gusts reach a limit in knots. Silence quiets it for 15 minutes, and it alarms if the station stops sending for 5 minutes. |
