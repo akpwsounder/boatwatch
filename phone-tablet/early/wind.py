@@ -3,11 +3,14 @@ import http.server, urllib.parse, subprocess, threading, time, os, sys
 GUST_KT = float(sys.argv[1]) if len(sys.argv) > 1 else 15.0
 SUSTAINED_KT = float(sys.argv[2]) if len(sys.argv) > 2 else 10.0
 PORT = 8080
-SNOOZE_MIN = 15   # quiet time after you tap Silence
-STALE_MIN = 5     # alarm if the station stops sending data
+VOLUME = 10        # alarm volume, 0 to 15
+ALARM_ROUNDS = 6   # rounds per alarm burst, about 10 seconds each
+REPEAT_MIN = 5     # pause between bursts while still windy
+SNOOZE_MIN = 15    # quiet time after you tap Silence
+STALE_MIN = 5      # alarm if the station stops sending data
 ACK = os.path.expanduser("~/wind_ack")
 
-state = {"gust": None, "wind": None, "last": time.time()}
+state = {"gust": None, "wind": None, "last": None}
 lock = threading.Lock()
 
 def run(*cmd):
@@ -46,31 +49,50 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
 def alarm_loop():
-    snooze_until = 0
+    quiet_until = 0
+    rounds = 0
+    alarming = False
     while True:
-        time.sleep(5)
+        time.sleep(3)
         if os.path.exists(ACK):
             os.remove(ACK)
-            snooze_until = time.time() + SNOOZE_MIN * 60
+            quiet_until = time.time() + SNOOZE_MIN * 60
+            rounds = 0
             run("termux-notification-remove", "windalarm")
+            print("Silenced for %d minutes" % SNOOZE_MIN, flush=True)
+            continue
         with lock:
             gust, wind, last = state["gust"], state["wind"], state["last"]
         reasons = []
-        if time.time() - last > STALE_MIN * 60:
-            reasons.append("No data from weather station")
-        else:
-            if gust is not None and gust >= GUST_KT:
-                reasons.append("Gust %d knots" % round(gust))
-            if wind is not None and wind >= SUSTAINED_KT:
-                reasons.append("Sustained wind %d knots" % round(wind))
+        if last is not None:
+            if time.time() - last > STALE_MIN * 60:
+                reasons.append("No data from weather station")
+            else:
+                if gust is not None and gust >= GUST_KT:
+                    reasons.append("Gust %d knots" % round(gust))
+                if wind is not None and wind >= SUSTAINED_KT:
+                    reasons.append("Sustained wind %d knots" % round(wind))
+        if not reasons:
+            if alarming:
+                run("termux-notification-remove", "windalarm")
+                alarming = False
+            rounds = 0
+            continue
+        if time.time() < quiet_until:
+            continue
         reason = ". ".join(reasons)
-        if reason and time.time() >= snooze_until:
-            run("termux-notification", "--id", "windalarm", "--title", "WIND ALARM",
-                "--content", reason, "--priority", "max", "--ongoing",
-                "--button1", "Silence", "--button1-action", "touch " + ACK)
-            run("termux-volume", "alarm", "15")
-            run("termux-vibrate", "-d", "1500", "-f")
-            run("termux-tts-speak", "-s", "ALARM", "Wind alarm. " + reason)
+        alarming = True
+        run("termux-notification", "--id", "windalarm", "--title", "WIND ALARM",
+            "--content", reason, "--priority", "max",
+            "--button1", "Silence", "--button1-action", "touch " + ACK)
+        run("termux-volume", "alarm", str(VOLUME))
+        run("termux-vibrate", "-d", "1500", "-f")
+        run("termux-tts-speak", "-s", "ALARM", "Wind alarm. " + reason)
+        rounds += 1
+        if rounds >= ALARM_ROUNDS:
+            rounds = 0
+            quiet_until = time.time() + REPEAT_MIN * 60
+            print("Pausing %d minutes" % REPEAT_MIN, flush=True)
 
 threading.Thread(target=alarm_loop, daemon=True).start()
 print("Listening on port %d. Alarm at %.0f kt gust or %.0f kt sustained"
