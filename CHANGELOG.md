@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-05 | Phone | install_resume.py | **Auto-resume after a restart**, a watchdog charging fix, and a **Silence-All** button. |
 | 2026-12-05 | Phone | install_watchdog.py | **Watchdog** installer: alarms if the wind or anchor alarm stops running, or the phone is unplugged or low on battery. Dashboard polish. |
 | 2026-12-05 | Phone | nav.py | Updated `nav.py` (compass and true wind) on its own. |
 | 2026-12-05 | Phone | install_compass.py | **Compass and true wind** installer: adds `nav.py` and `compass_cal.py` and updates the wind, anchor, dashboard and logging scripts. True wind uses the phone's compass and GPS course. |
