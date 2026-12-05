@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-05 | Phone | radius.py 2 | **Radius-Set** button: type an exact anchor radius in feet. |
 | 2026-12-05 | Phone | buttons 4 | **Boat-Help** button opens the guide. Log file names include seconds, so two anchorings in the same minute get separate logs. |
 | 2026-12-05 | Phone | dash.py 4 | **Guide and checklists page** (`/help`) added to the dashboard: nightly setup, buttons, what to do when it alarms, scope and troubleshooting. |
 | 2026-12-05 | Phone | dash.py 3 | Dashboard shows **only the current anchoring**: the newest anchor log, and wind since that anchor was set. |
