@@ -79,6 +79,7 @@ svg text{fill:var(--mute);font-size:11px}
  <div class="tile"><span>Farthest swing</span><b id="tMaxD">--</b><span id="tMaxDt"></span></div>
  <div class="tile" id="kA"><span>Last update</span><b id="tAge">--</b><span id="tAgeSub"></span></div>
 </header>
+<p style="margin:-4px 16px 8px;font-size:14px"><a href="/help" style="color:#7cc4ff">Guide and checklists</a></p>
 <main>
  <section class="card"><h2>Swing track, colored by gust, north up</h2>
   <div class="plot"><svg class="f" id="plot"></svg></div>
@@ -287,9 +288,109 @@ setInterval(ages, 1000);
 }
 </script></body></html>'''
 
+HELP = r'''<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Boat Watch Guide</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1118;--panel:#121a24;--ink:#e8eef5;--mute:#93a3b5;--line:#243345;--acc:#7cc4ff;--alarm:#ff6b5a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,sans-serif}
+.wrap{max-width:760px;margin:0 auto;padding:14px 14px 40px}
+h1{font-size:26px;line-height:1.15;margin:6px 0 4px}
+.sub{color:var(--mute);margin:0 0 12px}
+nav{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:6px}
+nav a{flex:none;background:var(--panel);color:var(--acc);text-decoration:none;padding:8px 12px;border-radius:18px;font-size:14px}
+section{background:var(--panel);border-radius:10px;padding:12px 14px;margin:12px 0}
+h2{font-size:18px;margin:2px 0 8px}
+ol,ul{margin:0;padding-left:22px}li{margin:5px 0}
+b{color:#fff}.m{color:var(--mute)}.a{color:var(--alarm)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+td{border-top:1px solid var(--line);padding:7px 6px;vertical-align:top}
+td:first-child{white-space:nowrap;font-weight:600;padding-left:0}
+code{background:#0b1118;padding:1px 5px;border-radius:4px;font-size:14px;overflow-wrap:anywhere}
+html{scroll-padding-top:10px}
+</style></head><body><div class="wrap">
+<h1>Boat Watch guide</h1>
+<p class="sub">Wind and anchor alarms, Ecowitt WS3900 and Termux. Works offline. <a href="/" style="color:var(--acc)">Open dashboard</a></p>
+<nav><a href="#night">Nightly setup</a><a href="#buttons">Buttons</a><a href="#alarm">When it alarms</a><a href="#scope">Scope</a><a href="#fix">Troubleshooting</a><a href="#settings">Settings</a></nav>
+
+<section id="night"><h2>Nightly setup</h2><ol>
+<li>Console on <b>12V USB power</b> (Wi-Fi is off on batteries). Phone on the charger.</li>
+<li>Phone <b>hotspot on</b>, mobile data can stay on or off. Console connects to it.</li>
+<li>Open Termux, swipe from the left edge, and <b>kill old sessions</b>.</li>
+<li>Tap <b>Wind-15-10</b>.</li>
+<li>Tap <b>Anchor-Set</b>. Enter the position from the chartplotter on one line, like <code>60 40.195 148 2.935</code>. Then the radius.</li>
+<li>Radius = <b>rode out + boat length + about 50 ft</b>. Example: 200 ft rode on the 24 ft boat = 275 ft.</li>
+<li>Check the confirmed position matches the plotter, then tap <b>Boat-Dashboard</b>.</li>
+<li>Before bed: the status notification shows an <b>Updated</b> time from the last minute or two.</li>
+<li>Run <b>Anchor Pro</b> too, as a second drag check.</li>
+<li>Morning: tap <b>Wind-Stop</b> and <b>Anchor-Stop</b>.</li>
+</ol></section>
+
+<section id="buttons"><h2>Buttons</h2><table>
+<tr><td>Wind-15-10</td><td>Alarm at 15 kt gust or 10 kt sustained. Starting any wind button replaces the one running.</td></tr>
+<tr><td>Wind-20-15</td><td>Next step up, after letting out more scope.</td></tr>
+<tr><td>Wind-25-20, 30-25</td><td>Rough nights.</td></tr>
+<tr><td>Wind-Test-1-1</td><td>Alarms on any wind. For testing only.</td></tr>
+<tr><td>Wind-Stop</td><td>Stops the wind alarm.</td></tr>
+<tr><td>Anchor-Set</td><td>Starts or resets the anchor alarm. Press Enter at the position prompt to use the phone's current spot.</td></tr>
+<tr><td>Radius+5, Radius-5</td><td>Change the running anchor radius by 5 ft.</td></tr>
+<tr><td>Anchor-Stop</td><td>Stops the anchor alarm.</td></tr>
+<tr><td>Boat-Dashboard</td><td>Live wind, swing track and charts. View only.</td></tr>
+<tr><td>Boat-Help</td><td>This page.</td></tr>
+</table>
+<p class="m" style="margin:10px 0 0">An alarm sounds for about 1 minute, then pauses (wind 5 min, anchor 2 min) and repeats while the problem continues. <b>Silence</b> in the notification quiets it (wind 15 min, anchor 10 min).</p></section>
+
+<section id="alarm"><h2>When it alarms</h2>
+<p><b>Wind 10/15</b></p><ol>
+<li>Check Anchor Pro and the dashboard: holding, or moving?</li>
+<li>PFD and headlamp on. Let out rode to <b>5:1, 7:1 if swing room allows</b>. Add the nylon snubber.</li>
+<li>Tap <b>Wind-20-15</b>. Raise the anchor radius (Radius+5 or Anchor-Set) and widen Anchor Pro.</li>
+</ol>
+<p><b>Wind 20/15, already at 7:1</b></p><ol>
+<li>Holding: anchor watch, check every 15 to 30 min, tap <b>Wind-25-20</b>.</li>
+<li>Motor gently into the worst gusts to ease the load. A kellet helps the light rode.</li>
+<li>Engine ready, plotter on with track, backup cove picked. Move at first light if it stays bad.</li>
+</ol>
+<p><b class="a">Anchor dragging</b></p><ol>
+<li>Start the engine, pull the anchor, reset with more scope, or move to the backup cove.</li>
+<li>Run <b>Anchor-Set</b> again with the new position.</li>
+</ol>
+<p><b>GPS signal lost</b>: move the phone toward a window or the windshield.</p>
+<p><b>No data from weather station</b>: see Troubleshooting.</p></section>
+
+<section id="scope"><h2>Scope guide</h2><ul>
+<li>Figure scope from <b>high-tide depth plus bow height</b>, not the depth at drop.</li>
+<li>Calm, good holding, anchor backed down hard: <b>3:1</b>, 4:1 if room allows.</li>
+<li>Alarm at 10 kt sustained or 15 kt gusts: <b>5:1 to 7:1</b>.</li>
+<li>20 to 25 kt gusts: anchor watch, more scope, consider moving at first light.</li>
+<li>If wind of 10 to 15 kt is forecast, let out more at dusk instead of waiting for the alarm.</li>
+</ul></section>
+
+<section id="fix"><h2>Troubleshooting</h2><table>
+<tr><td>Stuck or "timed out"</td><td>Stop both alarms, kill extra Termux sessions, Settings, Apps, Termux:API, <b>Force stop</b>. Start the alarms again.</td></tr>
+<tr><td>No station data</td><td>Console on 12V power? Hotspot on? Hotspot IP changed? In Termux run <code>ip -4 addr | grep inet</code> and look at the <b>swlan0</b> line.</td></tr>
+<tr><td>Change console settings offline</td><td>Hold the console's <b>TEMP</b> button to start its setup hotspot, join it, open <code>192.168.4.1</code>. Weather services, Customized: protocol <b>Ecowitt</b>, server = phone IP, path <code>/data/report/</code>, port <code>8080</code>, shortest interval.</td></tr>
+<tr><td>Alarm won't stop</td><td>Tap Silence, or the Stop button. Last resort: Termux notification, <b>Exit</b>.</td></tr>
+<tr><td>Dashboard old or blank</td><td>Tap Boat-Dashboard again. It shows only data since the latest Anchor-Set.</td></tr>
+<tr><td class="a">Never tap</td><td><b>Release wakelock</b> in the Termux notification while alarms run. The phone may sleep and stop them.</td></tr>
+</table></section>
+
+<section id="settings"><h2>Settings that must stay on</h2><ul>
+<li>Termux and Termux:API: Battery <b>Unrestricted</b>, not in sleeping apps.</li>
+<li>Termux:API: Location <b>Allow all the time</b>, precise on. Notifications on.</li>
+<li>Device care, Auto optimization: <b>Auto restart off</b>.</li>
+<li>Hotspot timeout: <b>Never</b>.</li>
+<li>Logs: My Files, Internal storage, <b>BoatLog</b>. Scripts live in Termux home: wind.py, anchor.py, dash.py, boatstatus.py, boatlog.py, radius.py.</li>
+</ul></section>
+</div></body></html>'''
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path.startswith("/data"):
+        if self.path.startswith("/help"):
+            body = HELP.encode()
+            ctype = "text/html; charset=utf-8"
+        elif self.path.startswith("/data"):
             body = json.dumps(data(), separators=(",", ":")).encode()
             ctype = "application/json"
         else:
