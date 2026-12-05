@@ -49,6 +49,10 @@ def running(name):
     return subprocess.run(["pgrep", "-f", name], capture_output=True).returncode == 0
 
 def status():
+    # Self-heal: an alarm is running but the watchdog isn't (for example, started by an older version)
+    if (running("anchor.py") or (running("wind.py") and readf(".wind_limits") not in (None, "monitor"))) \
+            and not running("watchdog.py"):
+        ensure_watchdog()
     alarms = {k: readf(f) for k, f in ALARM_FILES.items() if readf(f)}
     lines = []
     for n in ("wind", "anchor"):
