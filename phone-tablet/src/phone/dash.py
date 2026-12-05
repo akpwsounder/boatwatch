@@ -233,6 +233,15 @@ def control(f):
         for n in ("wind_ack", "anchor_ack", "watchdog_ack"):
             open(os.path.join(H, n), "w").close()
         return "Alarms silenced"
+    if a == "radius_fit":
+        if not running("anchor.py") or readf(".anchor_radius") is None:
+            return "Anchor alarm is not running"
+        d = boatlog.recent_anchor_dist(60)
+        if d is None:
+            return "No recent GPS distance from the anchor. Try again in a minute."
+        new = d + 25
+        open(os.path.join(H, ".anchor_radius"), "w").write(str(new))
+        return "Anchor radius now %d ft: boat is %d ft from the anchor, plus 25 ft" % (new, d)
     if a == "radius":
         r = readf(".anchor_radius")
         if r is None or not running("anchor.py"):
@@ -319,7 +328,7 @@ svg text{fill:var(--mute);font-size:11px}
  <div class="row"><input id="aRad" inputmode="decimal" placeholder="radius ft"><button id="bHere">Anchor here</button></div>
  <div class="row"><input id="aPos" style="width:230px" placeholder="60 40.195 N 148 2.935 W"><button id="bPos">Anchor at position</button></div>
  <h2>Anchor radius <span id="curRad"></span></h2>
- <div class="row"><button data-d="-5">−5 ft</button><button data-d="5">+5 ft</button><input id="ir" inputmode="decimal" placeholder="ft"><button id="bRad">Set</button><button class="stop" id="bStopA">Stop anchor alarm</button></div>
+ <div class="row"><button data-d="-5">−5 ft</button><button data-d="5">+5 ft</button><button id="bFit">Fit to boat +25</button><input id="ir" inputmode="decimal" placeholder="ft"><button id="bRad">Set</button><button class="stop" id="bStopA">Stop anchor alarm</button></div>
  <div id="ctlMsg" aria-live="polite"></div>
  <details style="margin-top:8px"><summary style="min-height:44px;line-height:44px;cursor:pointer;color:var(--mute)">Setup and tools</summary>
   <div class="row"><button id="bFix">Fix-IP</button><button id="bBak">Backup</button><button id="bTest">Test alarm</button><button class="stop" id="bStopAll">Stop everything</button></div>
@@ -563,6 +572,7 @@ $('bWind').onclick = () => {
   act({action: 'wind', g, s});
 };
 document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => act({action: 'radius', d: b.dataset.d}));
+$('bFit').onclick = () => busy('Fitting radius to the boat...', {action: 'radius_fit'});
 $('bRad').onclick = () => { const r = parseFloat($('ir').value); if (r > 0) act({action: 'radius', set: r}); else msg('Enter a radius in feet'); };
 $('bStopA').onclick = () => { if (confirm('Stop the anchor alarm?')) act({action: 'stop_anchor'}); };
 const busy = (t, p) => { msg(t); act(p); };
@@ -679,6 +689,7 @@ html{scroll-padding-top:10px}
 <tr><td>Anchor-Set</td><td>Starts or resets the anchor alarm. Press Enter at the position prompt to use the phone's current spot.</td></tr>
 <tr><td>Silence-All</td><td>Quiets every alarm that is sounding: wind 15 min, anchor 10 min, watchdog until the problem clears. Dismiss the band timer on the band.</td></tr>
 <tr><td>Radius-Set</td><td>Type an exact anchor radius in feet for the running anchor alarm.</td></tr>
+<tr><td>Radius-Fit</td><td>After letting out more scope: sets the radius to the boat's current distance from the anchor plus 25 ft. Same as <b>Fit to boat +25</b> in the dashboard.</td></tr>
 <tr><td>Radius+5, Radius-5</td><td>Change the running anchor radius by 5 ft.</td></tr>
 <tr><td>Anchor-Stop</td><td>Stops the anchor alarm.</td></tr>
 <tr><td>Boat-Dashboard</td><td>Live wind, swing track and charts. View only.</td></tr>
@@ -692,7 +703,7 @@ html{scroll-padding-top:10px}
 <p><b>Wind 10/15</b></p><ol>
 <li>Check Anchor Pro and the dashboard: holding, or moving?</li>
 <li>PFD and headlamp on. Let out rode to <b>5:1, 7:1 if swing room allows</b>. Add the nylon snubber.</li>
-<li>Tap <b>Wind-20-15</b>. Raise the anchor radius (Radius+5 or Anchor-Set) and widen Anchor Pro.</li>
+<li>Tap <b>Wind-20-15</b>. Once the boat settles back on the new scope, tap <b>Fit to boat +25</b> for the anchor radius, and widen Anchor Pro.</li>
 </ol>
 <p><b>Wind 20/15, already at 7:1</b></p><ol>
 <li>Holding: anchor watch, check every 15 to 30 min, tap <b>Wind-25-20</b>.</li>

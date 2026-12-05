@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-05 | Phone and tablet | 2026-12-05b | **Radius-Fit button:** sets the anchor radius to the boat's current distance from the anchor plus 25 ft. |
 | 2026-12-05 | Phone and tablet | 2026-12-05 | **First single installer** (`boatwatch_setup.py`): one file sets up the phone (wind alarm, anchor alarm, dashboard, watchdog, widget buttons and icons) or, with `tablet`, a silent tablet monitor. Replaces all the earlier installers. Saves old files to a backup folder first. |
 | 2026-12-05 | Phone | install_full.py V6 | Guide updated for silent tablets: any number of tablets can monitor and control the phone. |
 | 2026-12-05 | Tablet | tablet_install.py V3 | **Tablets become silent monitors:** they mirror the phone's status and show when an alarm is sounding, but never make sound. The phone and watch band are the alarms. |

@@ -21,3 +21,26 @@ def log(kind, header, row):
             w.writerow([time.strftime("%Y-%m-%d %H:%M:%S"), int(time.time())] + row)
     except Exception as e:
         print("log failed:", e, flush=True)
+
+
+def recent_anchor_dist(window=60):
+    """Largest distance from the anchor (ft) logged in the last `window` seconds, or None."""
+    import glob
+    files = glob.glob(os.path.join(_dir(), "anchor_*.csv"))
+    if not files:
+        return None
+    newest = max(files, key=os.path.getmtime)
+    cutoff = time.time() - window
+    best = None
+    try:
+        with open(newest, newline="") as f:
+            for r in csv.DictReader(f):
+                try:
+                    if int(r["unix"]) >= cutoff:
+                        d = float(r["dist_ft"])
+                        best = d if best is None else max(best, d)
+                except (KeyError, ValueError):
+                    pass
+    except OSError:
+        return None
+    return best
