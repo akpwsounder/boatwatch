@@ -136,7 +136,7 @@ def control2(f):
         return "Backup saved to the BoatBackup folder" if code == 0 else "Backup failed"
     if a == "test_alarm":
         sh(["termux-vibrate", "-d", "1000", "-f"], 15)
-        sh(["termux-tts-speak", "-s", "ALARM", "Boat watch test alarm"], 30)
+        sh(["termux-tts-speak", "-s", "ALARM", "BoatWatch test alarm"], 30)
         return "Test played on the alarm channel. If you heard nothing, check alarm volume and Do Not Disturb."
     if a == "stop_all":
         for b in ("Wind-Stop", "Anchor-Stop"):
@@ -281,7 +281,7 @@ def data():
 
 PAGE = r'''<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Boat Watch</title>
+<title>BoatWatch</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1118;--panel:#121a24;--ink:#e8eef5;--mute:#93a3b5;--grid:#243345;--alarm:#ff6b5a;--gust:#338ced;--wind:#00a888;--hov:#f2c94c}
 *{box-sizing:border-box;min-width:0}
@@ -623,7 +623,7 @@ setInterval(ages, 1000);
 
 HELP = r'''<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Boat Watch Guide</title>
+<title>BoatWatch Guide</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1118;--panel:#121a24;--ink:#e8eef5;--mute:#93a3b5;--line:#243345;--acc:#7cc4ff;--alarm:#ff6b5a}
 *{box-sizing:border-box;min-width:0}
@@ -643,7 +643,7 @@ td:first-child{white-space:nowrap;font-weight:600;padding-left:0}
 code{background:#0b1118;padding:1px 5px;border-radius:4px;font-size:14px;overflow-wrap:anywhere}
 html{scroll-padding-top:10px}
 </style></head><body><div class="wrap">
-<h1>Boat Watch guide</h1>
+<h1>BoatWatch guide</h1>
 <p class="sub">Wind and anchor alarms, Ecowitt WS3900 and Termux. Works offline. <a href="/" style="color:var(--acc)">Open dashboard</a></p>
 <nav><a href="#night">Nightly setup</a><a href="#tablet">Tablet</a><a href="#compass">Compass</a><a href="#buttons">Buttons</a><a href="#alarm">When it alarms</a><a href="#scope">Scope</a><a href="#fix">Troubleshooting</a><a href="#settings">Settings</a></nav>
 
@@ -715,7 +715,7 @@ html{scroll-padding-top:10px}
 <li>Run <b>Anchor-Set</b> again with the new position.</li>
 </ol>
 <p><b>GPS signal lost</b>: move the phone toward a window or the windshield.</p>
-<p><b>Boat Watch problem</b>: an alarm stopped running (tap its button again), or the battery is under 20% and not charging (check the 12V USB connection). Silence quiets that problem until it clears, with a reminder after an hour if it is still there. <b>Silence-All</b> quiets every alarm at once.</p>
+<p><b>BoatWatch problem</b>: an alarm stopped running (tap its button again), or the battery is under 20% and not charging (check the 12V USB connection). Silence quiets that problem until it clears, with a reminder after an hour if it is still there. <b>Silence-All</b> quiets every alarm at once.</p>
 <p><b>No data from weather station</b>: see Troubleshooting.</p></section>
 
 <section id="scope"><h2>Scope guide</h2><ul>

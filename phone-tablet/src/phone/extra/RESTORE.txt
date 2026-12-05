@@ -1,4 +1,4 @@
-BOAT WATCH: HOW TO RESTORE ON A NEW OR RESET PHONE
+BOATWATCH: HOW TO RESTORE ON A NEW OR RESET PHONE
 ==================================================
 
 The boatwatch-DATE.tar.gz files in this folder hold all scripts, buttons,

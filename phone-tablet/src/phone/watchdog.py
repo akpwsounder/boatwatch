@@ -90,11 +90,11 @@ while True:
         if rounds == 0:
             run(*BAND_TIMER)
         alarming = True
-        run("termux-notification", "--id", "watchdogalarm", "--title", "BOAT WATCH PROBLEM",
+        run("termux-notification", "--id", "watchdogalarm", "--title", "BOATWATCH PROBLEM",
             "--content", reason, "--priority", "max", "--vibrate", "500,1000,500", "--sound",
             "--button1", "Silence", "--button1-action", "touch " + ACK)
         run("termux-vibrate", "-d", "1500", "-f")
-        run("termux-tts-speak", "-s", "ALARM", "Boat watch problem. " + reason)
+        run("termux-tts-speak", "-s", "ALARM", "BoatWatch problem. " + reason)
         rounds += 1
         if rounds >= ALARM_ROUNDS:
             rounds = 0

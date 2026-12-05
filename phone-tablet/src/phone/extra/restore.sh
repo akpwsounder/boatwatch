@@ -1,5 +1,5 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# Boat Watch restore. In Termux, run:   bash ~/storage/shared/BoatBackup/restore.sh
+# BoatWatch restore. In Termux, run:   bash ~/storage/shared/BoatBackup/restore.sh
 # To use an older backup:               bash ~/storage/shared/BoatBackup/restore.sh <file>
 D=~/storage/shared/BoatBackup
 f="${1:-$(ls -t "$D"/boatwatch-*.tar.gz 2>/dev/null | head -1)}"
@@ -7,7 +7,7 @@ if [ -z "$f" ] || [ ! -f "$f" ]; then
   echo "No backup found in $D. Copy a boatwatch-....tar.gz file into the BoatBackup folder first."
   exit 1
 fi
-echo "Restoring Boat Watch from: $(basename "$f")"
+echo "Restoring BoatWatch from: $(basename "$f")"
 echo
 echo "== 1/4 Updating Termux (a few minutes) =="
 yes | pkg update
