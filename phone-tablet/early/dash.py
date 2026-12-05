@@ -105,6 +105,22 @@ function nearest(a, t, maxGap) {
   const r = Math.abs(a[lo][0] - t) <= Math.abs(a[hi][0] - t) ? a[lo] : a[hi];
   return Math.abs(r[0] - t) <= maxGap ? r : null;
 }
+// The sensor's north points at the bow, so wind_dir is relative to the boat.
+// At anchor the bow points roughly at the anchor, so heading = bearing from boat to anchor.
+function trueDir(w) {
+  if (!w || w[3] == null) return null;
+  const a = nearest(D.anchor, w[0], 120);
+  if (!a || a[4] < Math.max(30, 2 * (a[3] || 0))) return null;
+  const dN = (a[5] - a[1]) * FTDEG, dE = (a[6] - a[2]) * Math.cos(a[1] * Math.PI / 180) * FTDEG;
+  const hdg = (Math.atan2(dE, dN) * 180 / Math.PI + 360) % 360;
+  return (hdg + w[3]) % 360;
+}
+function relText(rel) {
+  rel = ((rel % 360) + 360) % 360;
+  if (rel <= 10 || rel >= 350) return 'on the bow';
+  if (rel >= 170 && rel <= 190) return 'astern';
+  return rel < 180 ? Math.round(rel) + '° to starboard' : Math.round(360 - rel) + '° to port';
+}
 function niceStep(v) { const p = 10 ** Math.floor(Math.log10(v)), m = v / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p; }
 
 function drawPlot() {
@@ -133,10 +149,10 @@ function drawPlot() {
   h += `<circle cx="${cx}" cy="${cy}" r="5" fill="var(--ink)"/><text x="${cx}" y="${cy + 18}" text-anchor="middle">anchor</text>`;
   const c = xy(last);
   h += `<circle cx="${X(c[0])}" cy="${Y(c[1])}" r="7" fill="var(--ink)" stroke="var(--bg)" stroke-width="2"/>`;
-  const lw = D.wind[D.wind.length - 1];
-  if (lw && lw[3] != null) {
+  const td = trueDir(D.wind[D.wind.length - 1]);
+  if (td != null) {
     const ax = W - 34, ay = 40;
-    h += `<g transform="translate(${ax},${ay}) rotate(${lw[3] + 180})"><line y1="18" y2="-12" stroke="var(--ink)" stroke-width="2"/><path d="M0,-20 L-6,-9 L6,-9Z" fill="var(--ink)"/></g><text x="${ax}" y="${ay + 36}" text-anchor="middle">wind</text>`;
+    h += `<g transform="translate(${ax},${ay}) rotate(${td + 180})"><line y1="18" y2="-12" stroke="var(--ink)" stroke-width="2"/><path d="M0,-20 L-6,-9 L6,-9Z" fill="var(--ink)"/></g><text x="${ax}" y="${ay + 36}" text-anchor="middle">wind (est.)</text>`;
   }
   h += `<g id="pHov"></g>`;
   s.innerHTML = h;
@@ -205,7 +221,7 @@ function setHover(t) {
   const ro = $('readout');
   if (t == null) { ro.textContent = 'Tap or drag on a chart to see any moment of the night.'; return; }
   let txt = hm(t) + '  ';
-  if (w) txt += `wind ${r0(w[1])} kt, gust ${r0(w[2])} kt` + (w[3] != null ? ` from ${compass(w[3])}` : '') + '.  ';
+  if (w) { const td = trueDir(w); txt += `wind ${r0(w[1])} kt, gust ${r0(w[2])} kt` + (td != null ? ` from ${compass(td)} (est.)` : w[3] != null ? `, ${relText(w[3])}` : '') + '.  '; }
   if (a) txt += `${r0(a[4])} ft from anchor.`;
   ro.textContent = txt;
 }
@@ -214,7 +230,10 @@ function tiles() {
   const lw = D.wind[D.wind.length - 1], la = D.anchor[D.anchor.length - 1];
   if (lw) {
     $('tWind').textContent = `${r0(lw[1])} / ${r0(lw[2])} kt`;
-    $('tDir').textContent = lw[3] != null ? `from ${compass(lw[3])} (${Math.round(lw[3])}°)` : '';
+    const td = trueDir(lw);
+    $('tDir').textContent = lw[3] == null ? '' : td != null
+      ? `from ${compass(td)} (est. ${Math.round(td)}°), ${relText(lw[3])}`
+      : relText(lw[3]) + ' (true direction needs swing)';
     let m = null; for (const r of D.wind) if (r[2] != null && (!m || r[2] > m[2])) m = r;
     if (m) { $('tMaxG').textContent = `${r0(m[2])} kt`; $('tMaxGt').textContent = 'at ' + hm(m[0]); }
   }
