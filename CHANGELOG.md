@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-05 | Pi | boatwatch.py 1 | **First Pi program** (`boatwatch.py`): wind alarm from the WS3900, anchor alarm from a USB GPS, a 12 V buzzer and a Silence button, with a status page. |
 | 2026-12-05 | Phone and tablet | 2026-12-05d | **Dashboard starts the watchdog** when an alarm is running and the watchdog isn't. |
 | 2026-12-05 | Phone and tablet | 2026-12-05c | **Renamed to BoatWatch** everywhere: dashboard and guide titles, spoken alarms, watchdog notification, installer messages and restore files. The home screen button keeps its old file name so existing shortcuts still work. |
 | 2026-12-05 | Phone and tablet | 2026-12-05b | **Radius-Fit button:** sets the anchor radius to the boat's current distance from the anchor plus 25 ft. |
