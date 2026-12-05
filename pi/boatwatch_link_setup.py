@@ -14,13 +14,13 @@ btn(os.path.join(SC, "Pi-Watch"), "pkill -f pi_watch.py\ntermux-wake-lock\npytho
 btn(os.path.join(SC, "Pi-Stop"), "pkill -f pi_watch.py\ntermux-notification-remove pialarm\n"
     "termux-notification-remove pistatus\ntermux-wake-unlock\necho Pi watch stopped\n")
 btn(os.path.join(SC, "Pi-Dashboard"), "termux-open-url http://192.168.50.1:8080\n")
-btn(os.path.join(TK, "Pi-Silence"), "touch ~/pi_ack\ntermux-toast 'Silencing BoatWatch'\n")
-sa = os.path.join(TK, "Silence-All")
-if os.path.exists(sa):
-    s = open(sa).read()
-    if "pi_ack" not in s:
-        open(sa, "w").write(s.replace("touch ~/", "touch ~/pi_ack ~/", 1))
-        print("Silence-All now silences the Pi too")
+btn(os.path.join(TK, "Pi-Silence"),
+    "python -c \"import urllib.request as u; u.urlopen('http://192.168.50.1:8080/cmd', b'a=silence', timeout=5)\" "
+    "2>/dev/null && termux-toast 'BoatWatch silenced' || termux-toast 'Could not reach BoatWatch'\n"
+    "for s in pi_watch:pi_ack wind:wind_ack anchor:anchor_ack watchdog:watchdog_ack tablet_watch:tablet_ack; do\n"
+    "  pgrep -f \"${s%%:*}.py\" >/dev/null && touch ~/\"${s#*:}\"\n"
+    "done\n")
 print("BoatWatch Pi link installed.")
 print("Buttons: Pi-Watch, Pi-Stop, Pi-Dashboard, and tasks/Pi-Silence.")
+print("Pi-Silence also quiets any old phone alarms that are running, so it is the only silence button you need.")
 print("Join the BoatWatch Wi-Fi, then tap Pi-Watch.")

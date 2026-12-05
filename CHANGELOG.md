@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-05 | Pi | boatwatch_link_setup.py 2 | Pi-Silence also quiets any old phone alarms still running, so it's the only Silence button needed. |
 | 2026-12-05 | Pi | boatwatch_link_setup.py 1 | **Pi link** for the phone and tablets (`boatwatch_link_setup.py`): follows the Pi, alarms on the device when the Pi alarms, and alarms if the Pi can't be reached. Silencing on any device silences the Pi. |
 | 2026-12-05 | Pi | boatwatch.py 4 | Status tells silenced alarms apart from ones still sounding. |
 | 2026-12-05 | Pi | boatwatch.py 3 | **Pi dashboard** for the phone and tablets, with the same controls as the phone version. Button: short press silences, hold 3 s sets the anchor. Radius starts at 300 ft until you tap Fit. |
