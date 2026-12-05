@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-05 | Tablet | tablet_install.py V2 | Tablet gets its own icons and buttons: Tablet-Watch, Tablet-Stop, Tablet-Dashboard and Tablet-Silence. |
 | 2026-12-05 | Phone | install_restore.py | **Restore**: adds `restore.sh` and `RESTORE.txt`, and Backup saves them with every backup. |
 | 2026-12-05 | Phone | icon_install.py V2 | **Color-coded home screen icons** for the widget buttons, with the text clear of the Termux badge. |
 | 2026-12-05 | Tablet | tablet_install.py V1 | **First tablet installer**: the tablet repeats and controls the boat phone's alarms. |
