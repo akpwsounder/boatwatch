@@ -62,7 +62,7 @@ def dist_m(lat1, lon1, lat2, lon2):
     h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
     return 2 * 6371000 * math.asin(math.sqrt(h))
 
-import boatstatus
+import boatstatus, boatlog
 def status(title, content):
     threading.Thread(target=boatstatus.update, args=("anchor", title, content), daemon=True).start()
 
@@ -144,6 +144,9 @@ while True:
         d_ft = dist_m(lat, lon, fix[0], fix[1]) * FT
         max_d = max(max_d, d_ft)
         outside = outside + 1 if d_ft > radius_ft else 0
+        boatlog.log("anchor", ["lat", "lon", "accuracy_ft", "dist_ft", "anchor_lat", "anchor_lon", "radius_ft"],
+                    [round(fix[0], 6), round(fix[1], 6), boatlog.num(fix[2] * FT), boatlog.num(d_ft),
+                     round(lat, 6), round(lon, 6), radius_ft])
         print(time.strftime("%H:%M:%S"), "%d ft from anchor, GPS +/- %d ft"
               % (d_ft, fix[2] * FT), flush=True)
         status("Anchor %d ft (limit %d)" % (d_ft, radius_ft),

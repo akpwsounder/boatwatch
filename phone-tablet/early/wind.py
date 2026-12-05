@@ -32,7 +32,7 @@ def kt(fields, name):
     except (TypeError, ValueError):
         return None
 
-import boatstatus
+import boatstatus, boatlog
 def show_status(title, content):
     threading.Thread(target=boatstatus.update, args=("wind", title, content), daemon=True).start()
 
@@ -44,6 +44,9 @@ def handle(fields):
         if g is not None and (state["max_gust"] is None or g > state["max_gust"]):
             state["max_gust"] = g
         mg = state["max_gust"]
+    boatlog.log("wind", ["wind_kt", "gust_kt", "wind_dir", "temp_f", "baro_inhg", "humidity"],
+                [boatlog.num(w), boatlog.num(g), fields.get("winddir", ""), fields.get("tempf", ""),
+                 fields.get("baromrelin", ""), fields.get("humidity", "")])
     print(time.strftime("%H:%M:%S"), "wind", fmt(w), "kt, gust", fmt(g), "kt", flush=True)
     show_status("Wind %s G%s kt" % (fmt(w), fmt(g)),
                 "Max gust %s kt. Alarm at %d/%d. Updated %s"
