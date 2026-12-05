@@ -1,5 +1,0 @@
-#!/data/data/com.termux/files/usr/bin/bash
-pkill -f wind.py
-termux-wake-lock
-python ~/fixip.py --quiet
-python ~/wind.py 25 20

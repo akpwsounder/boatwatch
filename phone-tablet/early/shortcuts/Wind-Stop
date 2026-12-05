@@ -1,7 +1,0 @@
-#!/data/data/com.termux/files/usr/bin/bash
-pkill -f wind.py
-termux-notification-remove windalarm
-termux-notification-remove windstatus
-cd ~ && python -c "import boatstatus; boatstatus.clear('wind')"
-pgrep -f "wind.py|anchor.py" || termux-wake-unlock
-echo Wind alarm stopped

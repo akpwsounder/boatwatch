@@ -1,4 +1,5 @@
 import subprocess, json, math, time, os, threading, re, sys
+import boatstatus, boatlog, nav
 
 VOLUME = 10        # alarm volume, 0 to 15
 CHECK_SEC = 15     # seconds between GPS checks
@@ -10,7 +11,12 @@ REPEAT_MIN = 2     # pause between bursts
 SNOOZE_MIN = 10    # quiet time after you tap Silence
 ACK = os.path.expanduser("~/anchor_ack")
 RADIUS_FILE = os.path.expanduser("~/.anchor_radius")
+RESUME = os.path.expanduser("~/.resume_anchor")   # for auto-resume after a restart
+HB = os.path.expanduser("~/.hb_anchor")    # heartbeat for the watchdog
+STATE = os.path.expanduser("~/.alarm_anchor")  # sounding alarm, for dashboard and tablet
 FT = 3.28084
+BAND_TIMER = ["am", "start", "-a", "android.intent.action.SET_TIMER", "--ei",
+              "android.intent.extra.alarm.LENGTH", "2", "--ez", "android.intent.extra.alarm.SKIP_UI", "true"]
 
 def run(*cmd, timeout=30):
     try:
@@ -19,16 +25,12 @@ def run(*cmd, timeout=30):
         print("command failed:", cmd[0], e, flush=True)
         return ""
 
-def bg(*cmd):
-    threading.Thread(target=run, args=cmd, daemon=True).start()
-
 def get_fix():
-    out = run("termux-location", "-p", "gps", "-r", "once", timeout=60)
-    try:
-        d = json.loads(out)
-        return d["latitude"], d["longitude"], d.get("accuracy") or 10
-    except Exception:
+    g = nav.gps_fix()
+    if not g:
         return None
+    nav.write_gps(g)                     # shares speed and course with the wind alarm
+    return g["lat"], g["lon"], g["acc"]
 
 def parse_position(s):
     u = s.upper()
@@ -63,7 +65,16 @@ def dist_m(lat1, lon1, lat2, lon2):
     h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
     return 2 * 6371000 * math.asin(math.sqrt(h))
 
-import boatstatus, boatlog
+def alarm_state(reason):
+    """Shares the sounding alarm with the dashboard and the tablet. None clears it."""
+    try:
+        if reason:
+            open(STATE, "w").write(reason)
+        elif os.path.exists(STATE):
+            os.remove(STATE)
+    except OSError:
+        pass
+
 def status(title, content):
     threading.Thread(target=boatstatus.update, args=("anchor", title, content), daemon=True).start()
 
@@ -71,30 +82,45 @@ def alarm_round(reason):
     run("termux-notification", "--id", "anchoralarm", "--title", "ANCHOR ALARM",
         "--content", reason, "--priority", "max", "--vibrate", "500,1000,500", "--sound",
         "--button1", "Silence", "--button1-action", "touch " + ACK)
-    run("termux-volume", "alarm", str(VOLUME))
     run("termux-vibrate", "-d", "1500", "-f")
     run("termux-tts-speak", "-s", "ALARM", "Anchor alarm. " + reason)
 
-print("ANCHOR ALARM SETUP")
-print("Enter the anchor position on one line, for example:")
-print("  61 13.066 N 149 44.596 W")
-print("Or just press Enter to use your current GPS position.")
-while True:
-    s = input("Anchor position: ").strip()
-    if not s:
+def arg(name):
+    if name in sys.argv and sys.argv.index(name) + 1 < len(sys.argv):
+        return sys.argv[sys.argv.index(name) + 1]
+    return None
+
+# Started from the dashboard: python anchor.py --radius 250 (--here | --lat 60.1 --lon -147.2)
+resumed = False
+if arg("--radius"):
+    radius_ft = float(arg("--radius"))
+    if "--here" in sys.argv:
         lat = lon = None
-        break
-    try:
-        lat, lon = parse_position(s)
-        break
-    except Exception:
-        print("Could not read that. Example: 61 13.066 149 44.596")
-while True:
-    try:
-        radius_ft = float(input("Alarm radius in feet: "))
-        break
-    except ValueError:
-        print("Enter a number, like 250")
+    else:
+        lat, lon = float(arg("--lat")), float(arg("--lon"))
+    resumed = True
+    print("Anchor alarm started from the dashboard", flush=True)
+if not resumed:
+  print("ANCHOR ALARM SETUP")
+  print("Enter the anchor position on one line, for example:")
+  print("  61 13.066 N 149 44.596 W")
+  print("Or just press Enter to use your current GPS position.")
+  while True:
+      s = input("Anchor position: ").strip()
+      if not s:
+          lat = lon = None
+          break
+      try:
+          lat, lon = parse_position(s)
+          break
+      except Exception:
+          print("Could not read that. Example: 61 13.066 149 44.596")
+  while True:
+      try:
+          radius_ft = float(input("Alarm radius in feet: "))
+          break
+      except ValueError:
+          print("Enter a number, like 250")
 
 print("Checking GPS...", flush=True)
 fix = None
@@ -109,7 +135,7 @@ if lat is None:
         if f and f[2] <= MAX_ACC_M:
             fix = f
     lat, lon = fix[0], fix[1]
-elif fix:
+elif fix and not resumed:
     d = dist_m(lat, lon, fix[0], fix[1]) * FT
     if d > 5280:
         ans = input("That is %.1f miles from where you are now. Use it anyway? (y/n): "
@@ -117,12 +143,13 @@ elif fix:
         if not ans.strip().lower().startswith("y"):
             print("Cancelled. Tap Anchor-Set to start over.")
             sys.exit()
-else:
+elif not resumed:
     print("No GPS fix yet, so the position could not be checked.")
 print("Anchor at %s %s. Radius %d ft."
       % (ddm(lat, "N", "S"), ddm(lon, "E", "W"), radius_ft), flush=True)
 
 open(RADIUS_FILE, "w").write(str(radius_ft))
+boatstatus.session_volume(VOLUME)
 outside = 0
 last_good = time.time()
 quiet_until = 0
@@ -132,8 +159,10 @@ max_d = 0
 status("Anchor waiting", "Waiting for GPS. Radius %d ft" % radius_ft)
 
 while True:
+    open(HB, "w").close()
     if os.path.exists(ACK):
         os.remove(ACK)
+        alarm_state(None)
         quiet_until = time.time() + SNOOZE_MIN * 60
         rounds = 0
         run("termux-notification-remove", "anchoralarm")
@@ -163,15 +192,19 @@ while True:
     elif now - last_good > GPS_LOST_MIN * 60:
         reason = "GPS signal lost"
     if reason and now >= quiet_until:
+        alarm_state(reason)
         if rounds == 0:
-            run("am", "start", "-a", "android.intent.action.SET_TIMER", "--ei", "android.intent.extra.alarm.LENGTH", "2", "--ez", "android.intent.extra.alarm.SKIP_UI", "true")
+            run(*BAND_TIMER)
         alarming = True
         alarm_round(reason)
         rounds += 1
         if rounds >= ALARM_ROUNDS:
             rounds = 0
             quiet_until = time.time() + REPEAT_MIN * 60
+            alarm_state(None)
         continue
+    if not reason:
+        alarm_state(None)
     if not reason and alarming:
         run("termux-notification-remove", "anchoralarm")
         alarming = False

@@ -1,8 +1,0 @@
-#!/data/data/com.termux/files/usr/bin/bash
-rm -f ~/.anchor_radius
-pkill -f anchor.py
-termux-notification-remove anchoralarm
-termux-notification-remove anchorstatus
-cd ~ && python -c "import boatstatus; boatstatus.clear('anchor')"
-pgrep -f "wind.py|anchor.py" || termux-wake-unlock
-echo Anchor alarm stopped

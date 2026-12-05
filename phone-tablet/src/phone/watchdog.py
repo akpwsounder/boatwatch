@@ -2,14 +2,14 @@ import subprocess, json, time, os
 
 # Watches the other alarms and the phone's power. Sounds an alarm if:
 #  - the wind or anchor alarm was started but has stopped running (crashed or killed by Android)
-#  - the phone is unplugged from the charger, or the battery is low
+#  - the battery is under 20% and the phone is not charging
 H = os.path.expanduser("~")
 HB = {"Wind alarm": (os.path.join(H, ".hb_wind"), 180),      # heartbeat file, max age in seconds
       "Anchor alarm": (os.path.join(H, ".hb_anchor"), 240)}
 HB_SELF = os.path.join(H, ".hb_watchdog")
 ACK = os.path.join(H, "watchdog_ack")
+STATE = os.path.join(H, ".alarm_watchdog")
 LOW_PCT = 20          # battery percent that triggers the alarm
-UNPLUG_SEC = 120      # unplugged this long before alarming (ignores brief bumps)
 REPEAT_MIN = 5        # pause between alarm bursts
 CHECK_SEC = 30
 VOLUME = 10
@@ -24,6 +24,16 @@ def run(*cmd, timeout=30):
     except Exception as e:
         print("command failed:", cmd[0], e, flush=True)
         return ""
+
+def alarm_state(reason):
+    """Shares the sounding alarm with the dashboard and the tablet. None clears it."""
+    try:
+        if reason:
+            open(STATE, "w").write(reason)
+        elif os.path.exists(STATE):
+            os.remove(STATE)
+    except OSError:
+        pass
 
 def battery():
     try:
@@ -62,6 +72,7 @@ while True:
     keys = {k for k, _ in found}
     if os.path.exists(ACK):
         os.remove(ACK)
+        alarm_state(None)
         for k in keys:
             acked[k] = time.time()
         rounds = 0
@@ -74,6 +85,7 @@ while True:
     active = [msg for k, msg in found if k not in acked]
     if active and now >= pause_until:
         reason = ". ".join(active)
+        alarm_state(reason)
         print(time.strftime("%H:%M:%S"), reason, flush=True)
         if rounds == 0:
             run(*BAND_TIMER)
@@ -81,14 +93,16 @@ while True:
         run("termux-notification", "--id", "watchdogalarm", "--title", "BOAT WATCH PROBLEM",
             "--content", reason, "--priority", "max", "--vibrate", "500,1000,500", "--sound",
             "--button1", "Silence", "--button1-action", "touch " + ACK)
-        run("termux-volume", "alarm", str(VOLUME))
         run("termux-vibrate", "-d", "1500", "-f")
         run("termux-tts-speak", "-s", "ALARM", "Boat watch problem. " + reason)
         rounds += 1
         if rounds >= ALARM_ROUNDS:
             rounds = 0
             pause_until = time.time() + REPEAT_MIN * 60
+            alarm_state(None)
         continue
+    if not active:
+        alarm_state(None)
     if not active and alarming:
         run("termux-notification-remove", "watchdogalarm")
         alarming = False

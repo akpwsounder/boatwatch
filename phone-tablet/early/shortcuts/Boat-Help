@@ -1,4 +1,0 @@
-#!/data/data/com.termux/files/usr/bin/bash
-pkill -f dash.py
-(sleep 2; termux-open-url http://localhost:8081/help) &
-python ~/dash.py

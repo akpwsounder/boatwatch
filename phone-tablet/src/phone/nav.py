@@ -1,4 +1,4 @@
-import subprocess, json, math, time, threading, os, collections
+import subprocess, json, math, time, threading, os, collections, re
 
 # Compass heading and true wind for a phone lying flat with its top toward the bow.
 OFFSET_FILE = os.path.expanduser("~/.compass_offset")
@@ -86,6 +86,39 @@ def combine(heading, awa, aws, sog, cog):
         vx += sog * math.sin(math.radians(cog))
         vy += sog * math.cos(math.radians(cog))
     return (math.degrees(math.atan2(-vx, -vy)) + 360) % 360, math.hypot(vx, vy)
+
+def parse_position(s):
+    u = s.upper()
+    nums = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", u)]
+    a = [abs(n) for n in nums]
+    if len(a) == 2:
+        lat, lon = a
+    elif len(a) == 4 and a[1] < 60 and a[3] < 60:
+        lat, lon = a[0] + a[1] / 60, a[2] + a[3] / 60
+    elif len(a) == 6 and max(a[1], a[2], a[4], a[5]) < 60:
+        lat = a[0] + a[1] / 60 + a[2] / 3600
+        lon = a[3] + a[4] / 60 + a[5] / 3600
+    else:
+        raise ValueError
+    if lat > 90 or lon > 180:
+        raise ValueError
+    if "S" in u or nums[0] < 0:
+        lat = -lat
+    if "E" not in u:
+        lon = -lon     # West assumed unless you type E
+    return lat, lon
+
+def ddm(v, pos, neg):
+    h = pos if v >= 0 else neg
+    v = abs(v)
+    d = int(v)
+    return "%d°%06.3f' %s" % (d, (v - d) * 60, h)
+
+def dist_m(lat1, lon1, lat2, lon2):
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lon2 - lon1)
+    h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * 6371000 * math.asin(math.sqrt(h))
 
 def compass(d):
     return ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW",

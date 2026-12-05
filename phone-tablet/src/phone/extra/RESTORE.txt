@@ -1,0 +1,45 @@
+BOAT WATCH: HOW TO RESTORE ON A NEW OR RESET PHONE
+==================================================
+
+The boatwatch-DATE.tar.gz files in this folder hold all scripts, buttons,
+icons and the compass calibration. restore.sh puts them back.
+
+1. From F-Droid, install Termux, Termux:API and Termux:Widget.
+   (Get all three from F-Droid, not the Play Store, or they won't work together.)
+
+2. Put this BoatBackup folder on the phone at:
+   Internal storage > BoatBackup
+   (Copy it back from Google Drive or email if the phone was wiped.)
+
+3. Open Termux and run:
+       termux-setup-storage
+   Tap Allow.
+
+4. Then run:
+       bash ~/storage/shared/BoatBackup/restore.sh
+   It updates Termux, installs Python, and restores the newest backup.
+   If it asks a question about a configuration file, press Enter.
+   To restore an older backup instead:
+       bash ~/storage/shared/BoatBackup/restore.sh ~/storage/shared/BoatBackup/boatwatch-DATE.tar.gz
+
+5. Phone settings (these are not in the backup):
+   - Settings > Apps > Termux and Termux:API > Battery: Unrestricted
+   - Termux:API > Permissions > Location: Allow all the time, precise on
+   - Termux and Termux:API: notifications on, Appear on top on
+   - Device care > Auto optimization > Auto restart: off
+   - Software update > Auto download over Wi-Fi: off
+   - Do not disturb > Allowed: Alarms
+   - Mobile Hotspot > timeout: Never
+   - Galaxy Wearable > Notifications > Termux:API on
+
+6. Home screen: long-press > Widgets > Termux:Widget > tasks/ and add
+   Boat-Watch and Silence-All. Add any optional buttons you like.
+
+7. On the boat: hotspot on, console on 12V power. Tap Boat-Watch, then
+   Setup and tools > Fix-IP and Run system check. Calibrate the compass
+   there if the restore said it is not calibrated.
+
+8. Test: in the dashboard, Setup and tools > Test alarm, then tap a wind
+   limit button and check the status tiles update.
+
+The full guide is in Boat-Dashboard > Guide and checklists.
