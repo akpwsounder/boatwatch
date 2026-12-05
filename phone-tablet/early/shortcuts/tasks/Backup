@@ -1,0 +1,5 @@
+#!/data/data/com.termux/files/usr/bin/bash
+d=~/storage/shared/BoatBackup
+mkdir -p "$d"
+f="$d/boatwatch-$(date +%Y-%m-%d_%H%M).tar.gz"
+cd ~ && tar -czf "$f" *.py .shortcuts && termux-toast "Backup saved: $(basename "$f")" || termux-toast "Backup failed"
