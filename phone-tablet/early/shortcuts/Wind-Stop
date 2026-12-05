@@ -2,5 +2,5 @@
 pkill -f wind.py
 termux-notification-remove windalarm
 termux-notification-remove windstatus
-termux-wake-unlock
+pgrep -f "wind.py|anchor.py" || termux-wake-unlock
 echo Wind alarm stopped

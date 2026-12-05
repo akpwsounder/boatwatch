@@ -1,0 +1,6 @@
+#!/data/data/com.termux/files/usr/bin/bash
+pkill -f anchor.py
+termux-notification-remove anchoralarm
+termux-notification-remove anchorstatus
+pgrep -f "wind.py|anchor.py" || termux-wake-unlock
+echo Anchor alarm stopped

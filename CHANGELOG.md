@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-04 | Phone | anchor.py 1 | **First anchor alarm** (`anchor.py`): enter the anchor's position (or use the current GPS position) and a radius in feet. Checks GPS every 15 seconds and alarms after two readings outside the circle, or after 3 minutes without a good fix. Anchor-Set and Anchor-Stop buttons; the Stop buttons only release the wake lock when neither alarm is running. |
 | 2026-12-04 | Phone | buttons 2 | **Wind-Test-1-1** button: alarms on any wind of 1 kt or more, for testing. |
 | 2026-12-04 | Phone | wind.py 4 | **Live status notification** with wind, gust, max gust and the time of the last reading. Wind-Stop clears it too. |
 | 2026-12-04 | Phone | buttons 1 | **Home screen buttons** (Termux:Widget): Wind-15-10, Wind-20-15, Wind-25-20, Wind-30-25 and Wind-Stop. |
