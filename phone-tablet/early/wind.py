@@ -100,7 +100,7 @@ def alarm_loop():
         reason = ". ".join(reasons)
         alarming = True
         run("termux-notification", "--id", "windalarm", "--title", "WIND ALARM",
-            "--content", reason, "--priority", "max",
+            "--content", reason, "--priority", "max", "--vibrate", "500,1000,500", "--sound",
             "--button1", "Silence", "--button1-action", "touch " + ACK)
         run("termux-volume", "alarm", str(VOLUME))
         run("termux-vibrate", "-d", "1500", "-f")

@@ -69,7 +69,7 @@ def status(title, content):
 
 def alarm_round(reason):
     run("termux-notification", "--id", "anchoralarm", "--title", "ANCHOR ALARM",
-        "--content", reason, "--priority", "max",
+        "--content", reason, "--priority", "max", "--vibrate", "500,1000,500", "--sound",
         "--button1", "Silence", "--button1-action", "touch " + ACK)
     run("termux-volume", "alarm", str(VOLUME))
     run("termux-vibrate", "-d", "1500", "-f")
