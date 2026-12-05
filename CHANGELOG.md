@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-05 | Phone | wind.py 6, anchor.py 5 | **Watch band alarm:** each alarm burst also starts a 2 second Clock timer, which rings the phone and buzzes the band. Applied by `patch_band.py`. |
 | 2026-12-05 | Phone | wind.py 5, anchor.py 4 | Alarm notifications get their own **sound and vibration**. |
 | 2026-12-05 | Phone | buttons 7 | **Backup** button: saves every script and button to a dated file in the BoatBackup folder. |
 | 2026-12-05 | Phone | dash.py 5 | Guide updated: Fix-IP, a table of every button, and how to change console settings by hand. |

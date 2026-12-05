@@ -163,6 +163,8 @@ while True:
     elif now - last_good > GPS_LOST_MIN * 60:
         reason = "GPS signal lost"
     if reason and now >= quiet_until:
+        if rounds == 0:
+            run("am", "start", "-a", "android.intent.action.SET_TIMER", "--ei", "android.intent.extra.alarm.LENGTH", "2", "--ez", "android.intent.extra.alarm.SKIP_UI", "true")
         alarming = True
         alarm_round(reason)
         rounds += 1

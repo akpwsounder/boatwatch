@@ -98,6 +98,8 @@ def alarm_loop():
         if time.time() < quiet_until:
             continue
         reason = ". ".join(reasons)
+        if rounds == 0:
+            run("am", "start", "-a", "android.intent.action.SET_TIMER", "--ei", "android.intent.extra.alarm.LENGTH", "2", "--ez", "android.intent.extra.alarm.SKIP_UI", "true")
         alarming = True
         run("termux-notification", "--id", "windalarm", "--title", "WIND ALARM",
             "--content", reason, "--priority", "max", "--vibrate", "500,1000,500", "--sound",
