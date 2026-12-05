@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-05 | Phone | install_full.py V1 | **First full installer** (`install_full.py`): installs every script and button in one consistent version and saves the old files to a backup folder first. |
 | 2026-12-05 | Phone | watchdog.py | Updated `watchdog.py` on its own. |
 | 2026-12-05 | Phone | install_resume.py | **Auto-resume after a restart**, a watchdog charging fix, and a **Silence-All** button. |
 | 2026-12-05 | Phone | install_watchdog.py | **Watchdog** installer: alarms if the wind or anchor alarm stops running, or the phone is unplugged or low on battery. Dashboard polish. |
