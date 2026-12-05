@@ -62,9 +62,9 @@ def dist_m(lat1, lon1, lat2, lon2):
     h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
     return 2 * 6371000 * math.asin(math.sqrt(h))
 
+import boatstatus
 def status(title, content):
-    bg("termux-notification", "--id", "anchorstatus", "--title", title,
-       "--content", content, "--ongoing", "--alert-once", "--priority", "low")
+    threading.Thread(target=boatstatus.update, args=("anchor", title, content), daemon=True).start()
 
 def alarm_round(reason):
     run("termux-notification", "--id", "anchoralarm", "--title", "ANCHOR ALARM",
@@ -127,7 +127,7 @@ quiet_until = 0
 rounds = 0
 alarming = False
 max_d = 0
-status("Anchor alarm running", "Waiting for GPS. Radius %d ft" % radius_ft)
+status("Anchor waiting", "Waiting for GPS. Radius %d ft" % radius_ft)
 
 while True:
     if os.path.exists(ACK):
@@ -146,7 +146,7 @@ while True:
         outside = outside + 1 if d_ft > radius_ft else 0
         print(time.strftime("%H:%M:%S"), "%d ft from anchor, GPS +/- %d ft"
               % (d_ft, fix[2] * FT), flush=True)
-        status("%d ft from anchor (limit %d)" % (d_ft, radius_ft),
+        status("Anchor %d ft (limit %d)" % (d_ft, radius_ft),
                "Max %d ft. GPS +/- %d ft. Updated %s"
                % (max_d, fix[2] * FT, time.strftime("%H:%M")))
         if outside >= CONFIRM:

@@ -32,9 +32,9 @@ def kt(fields, name):
     except (TypeError, ValueError):
         return None
 
+import boatstatus
 def show_status(title, content):
-    bg("termux-notification", "--id", "windstatus", "--title", title,
-       "--content", content, "--ongoing", "--alert-once", "--priority", "low")
+    threading.Thread(target=boatstatus.update, args=("wind", title, content), daemon=True).start()
 
 def handle(fields):
     g = kt(fields, "windgustmph")
@@ -45,7 +45,7 @@ def handle(fields):
             state["max_gust"] = g
         mg = state["max_gust"]
     print(time.strftime("%H:%M:%S"), "wind", fmt(w), "kt, gust", fmt(g), "kt", flush=True)
-    show_status("Wind %s kt, gust %s kt" % (fmt(w), fmt(g)),
+    show_status("Wind %s G%s kt" % (fmt(w), fmt(g)),
                 "Max gust %s kt. Alarm at %d/%d. Updated %s"
                 % (fmt(mg), GUST_KT, SUSTAINED_KT, time.strftime("%H:%M")))
 
@@ -109,7 +109,7 @@ def alarm_loop():
             print("Pausing %d minutes" % REPEAT_MIN, flush=True)
 
 threading.Thread(target=alarm_loop, daemon=True).start()
-show_status("Wind alarm running", "Waiting for station data. Alarm at %d/%d"
+show_status("Wind waiting", "Waiting for station data. Alarm at %d/%d"
             % (GUST_KT, SUSTAINED_KT))
 print("Listening on port %d. Alarm at %.0f kt gust or %.0f kt sustained"
       % (PORT, GUST_KT, SUSTAINED_KT), flush=True)
