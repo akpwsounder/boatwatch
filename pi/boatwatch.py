@@ -174,7 +174,9 @@ def status():
         d = dict(settings)
         d.update(state)
         d["alarms"] = [m for _, m in state["alarms"]]
-        d["silenced"] = bool(state["alarms"]) and not state["sounding"]
+        d["active"] = [m for k, m in state["alarms"] if k not in silenced]  # not yet silenced
+        d["sounding"] = bool(d["active"])
+        d["silenced"] = bool(state["alarms"]) and not d["sounding"]
         d["wind_age"] = round(time.monotonic() - state["wind_time"])
     return d
 
