@@ -1,31 +1,60 @@
 #!/usr/bin/env python3
-"""BoatWatch Pi: wind alarm, anchor alarm, 12 V buzzer and Silence button.
+"""BoatWatch Pi: wind alarm, anchor alarm, 12 V buzzer, Silence button and dashboard.
 
 Wind comes from the Ecowitt WS3900 (Customized server, Ecowitt protocol).
 Position comes from the USB GPS through gpsd.
-Status page: http://<pi address>:8080/
+Dashboard for the phone and tablets: http://192.168.50.1:8080/
+
+Physical button: short press = silence, hold 3 s = set anchor here
+(2 short chirps = anchor set, 4 chirps = no GPS fix yet).
 """
-import json, math, threading, time
+import json, math, os, subprocess, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 from gpiozero import Button, DigitalOutputDevice
 from gps import gps, WATCH_ENABLE, WATCH_NEWSTYLE
 
 # ---- Settings you can change ----
-GUST_LIMIT_KT = 15.0       # alarm when a gust reaches this
-SUSTAINED_LIMIT_KT = 10.0  # alarm when sustained wind reaches this
-ANCHOR_RADIUS_FT = 150.0   # alarm when the boat is farther than this from the anchor point
-WIND_STALE_S = 120         # alarm if no weather data for this long
-GPS_STALE_S = 60           # alarm if no GPS fix for this long while anchored
+DEFAULT_RADIUS_FT = 300.0  # radius right after setting the anchor, until you tap Fit
+FIT_MARGIN_FT = 25.0       # Fit radius = current distance from anchor + this
+WIND_STALE_S = 120         # alarm if no weather data for this long (wind alarm on)
+GPS_STALE_S = 60           # alarm if no GPS fix for this long (anchor alarm on)
 PORT = 8080
 RELAY_PIN = 17             # GPIO17, physical pin 11
 BUTTON_PIN = 27            # GPIO27, physical pin 13
+SETTINGS_FILE = os.path.expanduser("~/boatwatch/settings.json")
 
 MPH_TO_KT = 0.868976
-state = {"wind_kt": None, "gust_kt": None, "wind_dir": None, "wind_time": 0,
-         "lat": None, "lon": None, "gps_time": 0,
-         "anchor": None, "distance_ft": None, "alarms": [], "silenced": False}
+FT_PER_DEG = 364812.0      # feet per degree of latitude
+
+# Saved settings: survive reboots and power cuts
+settings = {"wind_on": True, "gust": 15.0, "sustained": 10.0,
+            "anchor": None, "radius": DEFAULT_RADIUS_FT}
+# Live readings: not saved
+state = {"wind_kt": None, "gust_kt": None, "wind_dir": None, "wind_time": 0.0,
+         "lat": None, "lon": None, "gps_time": 0.0, "distance_ft": None,
+         "alarms": [], "sounding": False}
+silenced = set()
 lock = threading.Lock()
+alarm = None  # the relay, set up in main()
+
+
+def load_settings():
+    try:
+        with open(SETTINGS_FILE) as f:
+            settings.update(json.load(f))
+    except (OSError, ValueError):
+        pass
+
+
+def save_settings():
+    """Write settings safely: a power cut mid-write leaves the old file intact."""
+    tmp = SETTINGS_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(settings, f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, SETTINGS_FILE)
 
 
 def distance_ft(lat1, lon1, lat2, lon2):
@@ -37,29 +66,139 @@ def distance_ft(lat1, lon1, lat2, lon2):
     return 2 * r * math.asin(math.sqrt(a))
 
 
-def check_alarms(now):
-    """Return a list of alarm reasons for the current state."""
-    s, reasons = state, []
-    if now - s["wind_time"] > WIND_STALE_S:
-        reasons.append("No wind data")
+def update_distance():
+    a = settings["anchor"]
+    if a and state["lat"] is not None:
+        state["distance_ft"] = distance_ft(a[0], a[1], state["lat"], state["lon"])
     else:
-        if s["gust_kt"] is not None and s["gust_kt"] >= GUST_LIMIT_KT:
-            reasons.append("Gust %.0f kt" % s["gust_kt"])
-        if s["wind_kt"] is not None and s["wind_kt"] >= SUSTAINED_LIMIT_KT:
-            reasons.append("Wind %.0f kt" % s["wind_kt"])
-    if s["anchor"]:
+        state["distance_ft"] = None
+
+
+def check_alarms(now):
+    """Return a list of (kind, message) for everything that should alarm."""
+    s, out = state, []
+    if settings["wind_on"]:
+        if now - s["wind_time"] > WIND_STALE_S:
+            out.append(("nodata", "No wind data"))
+        elif (s["gust_kt"] or 0) >= settings["gust"] or (s["wind_kt"] or 0) >= settings["sustained"]:
+            out.append(("wind", "Wind %.0f kt, gusts %.0f kt" % (s["wind_kt"], s["gust_kt"])))
+    if settings["anchor"]:
         if now - s["gps_time"] > GPS_STALE_S:
-            reasons.append("No GPS fix")
-        elif s["distance_ft"] is not None and s["distance_ft"] > ANCHOR_RADIUS_FT:
-            reasons.append("Anchor drag %.0f ft" % s["distance_ft"])
-    return reasons
+            out.append(("nogps", "No GPS fix"))
+        elif s["distance_ft"] is not None and s["distance_ft"] > settings["radius"]:
+            out.append(("drag", "Anchor drag: %.0f ft from anchor" % s["distance_ft"]))
+    return out
+
+
+def chirp(n):
+    """Short beeps to confirm a button action (skipped while an alarm sounds)."""
+    if not state["sounding"]:
+        alarm.blink(on_time=0.15, off_time=0.15, n=n, background=True)
+
+
+def set_anchor_here():
+    """Called with the lock held. Returns a message for the user."""
+    if state["lat"] is None or time.monotonic() - state["gps_time"] > GPS_STALE_S:
+        return False, "No GPS fix yet, anchor not set"
+    settings["anchor"] = [state["lat"], state["lon"]]
+    settings["radius"] = DEFAULT_RADIUS_FT
+    update_distance()
+    save_settings()
+    return True, "Anchor set. Radius %.0f ft until you tap Fit" % DEFAULT_RADIUS_FT
+
+
+def command(action, value):
+    """Run a dashboard command. Called with the lock held. Returns a message."""
+    if action == "silence":
+        silenced.update(kind for kind, _ in state["alarms"])
+        return "Alarms silenced"
+    if action == "wind":
+        g, s = [float(x) for x in value.split("/")]
+        settings.update(wind_on=True, gust=g, sustained=s)
+        save_settings()
+        return "Wind alarm: gusts %.0f, sustained %.0f kt" % (g, s)
+    if action == "wind_off":
+        settings["wind_on"] = False
+        save_settings()
+        return "Wind alarm off (still shown)"
+    if action == "anchor_set":
+        ok, msg = set_anchor_here()
+        return msg
+    if action == "anchor_stop":
+        settings["anchor"] = None
+        update_distance()
+        save_settings()
+        return "Anchor alarm off"
+    if not settings["anchor"] and action.startswith("radius"):
+        return "Set the anchor first"
+    if action == "radius_add":
+        settings["radius"] = max(5.0, settings["radius"] + float(value))
+    elif action == "radius_set":
+        settings["radius"] = max(5.0, float(value))
+    elif action == "radius_fit":
+        if state["distance_ft"] is None:
+            return "No GPS fix yet"
+        settings["radius"] = round(state["distance_ft"] + FIT_MARGIN_FT)
+    elif action == "test":
+        if state["sounding"]:
+            return "An alarm is already sounding"
+        alarm.blink(on_time=0.5, off_time=0.5, n=3, background=True)
+        return "Test alarm"
+    else:
+        return "Unknown command"
+    save_settings()
+    return "Radius %.0f ft" % settings["radius"]
+
+
+def system_check():
+    now = time.monotonic()
+
+    def run(cmd):
+        try:
+            return subprocess.run(cmd, capture_output=True, text=True, timeout=5).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            return "not available"
+    with lock:
+        wind_age, gps_age = now - state["wind_time"], now - state["gps_time"]
+    return [
+        ["Weather station", wind_age < WIND_STALE_S, "last report %.0f s ago" % wind_age],
+        ["GPS", gps_age < GPS_STALE_S, "last fix %.0f s ago" % gps_age if state["gps_time"] else "no fix since start"],
+        ["Power", run(["vcgencmd", "get_throttled"]) == "throttled=0x0", run(["vcgencmd", "get_throttled"])],
+        ["Temperature", True, run(["vcgencmd", "measure_temp"])],
+        ["Uptime", True, run(["uptime", "-p"])],
+    ]
+
+
+def status():
+    with lock:
+        d = dict(settings)
+        d.update(state)
+        d["alarms"] = [m for _, m in state["alarms"]]
+        d["silenced"] = bool(state["alarms"]) and not state["sounding"]
+        d["wind_age"] = round(time.monotonic() - state["wind_time"])
+    return d
 
 
 class Handler(BaseHTTPRequestHandler):
-    def do_POST(self):  # the WS3900 posts here
+    def reply(self, body, ctype="application/json"):
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()
         f = {k: v[0] for k, v in parse_qs(body).items()}
-        with lock:
+        if self.path.startswith("/cmd"):  # dashboard buttons
+            with lock:
+                try:
+                    msg = command(f.get("a", ""), f.get("v", "0"))
+                except ValueError:
+                    msg = "Didn't understand that number"
+            self.reply(json.dumps({"msg": msg}).encode())
+            return
+        with lock:  # anything else is the WS3900 posting weather
             try:
                 state["wind_kt"] = float(f["windspeedmph"]) * MPH_TO_KT
                 state["gust_kt"] = float(f["windgustmph"]) * MPH_TO_KT
@@ -67,34 +206,15 @@ class Handler(BaseHTTPRequestHandler):
                 state["wind_time"] = time.monotonic()
             except (KeyError, ValueError):
                 pass
-        self.send_response(200)
-        self.end_headers()
+        self.reply(b"")
 
-    def do_GET(self):  # status page for the phone and tablets
-        with lock:
-            data = dict(state)
+    def do_GET(self):
         if self.path.startswith("/json"):
-            out, ctype = json.dumps(data).encode(), "application/json"
+            self.reply(json.dumps(status()).encode())
+        elif self.path.startswith("/check"):
+            self.reply(json.dumps(system_check()).encode())
         else:
-            def fmt(v, unit):
-                return "--" if v is None else "%.0f %s" % (v, unit)
-            color = "#c62828" if data["alarms"] else "#2e7d32"
-            out = ("<html><head><meta name='viewport' content='width=device-width'>"
-                   "<meta http-equiv='refresh' content='5'><title>BoatWatch</title></head>"
-                   "<body style='font-family:sans-serif;font-size:1.4em;margin:1em'>"
-                   "<h2 style='color:%s'>%s</h2>"
-                   "<p>Wind %s, gusts %s, from %s&deg; (boat relative)</p>"
-                   "<p>Anchor: %s</p></body></html>") % (
-                color, ", ".join(data["alarms"]) or "All clear",
-                fmt(data["wind_kt"], "kt"), fmt(data["gust_kt"], "kt"),
-                "--" if data["wind_dir"] is None else data["wind_dir"],
-                ("%s from anchor, limit %.0f ft" % (fmt(data["distance_ft"], "ft"), ANCHOR_RADIUS_FT))
-                if data["anchor"] else "not set (hold Silence 3 s to set)")
-            out, ctype = out.encode(), "text/html"
-        self.send_response(200)
-        self.send_header("Content-Type", ctype)
-        self.end_headers()
-        self.wfile.write(out)
+            self.reply(PAGE.encode(), "text/html")
 
     def log_message(self, *args):  # keep the log quiet
         pass
@@ -103,61 +223,135 @@ class Handler(BaseHTTPRequestHandler):
 def gps_loop():
     while True:
         try:
-            session = gps(mode=WATCH_ENABLE | WATCH_NEWSTYLE)
-            for report in session:
+            for report in gps(mode=WATCH_ENABLE | WATCH_NEWSTYLE):
                 if report.get("class") == "TPV" and report.get("mode", 0) >= 2:
                     with lock:
                         state["lat"], state["lon"] = report.get("lat"), report.get("lon")
                         state["gps_time"] = time.monotonic()
-                        if state["anchor"]:
-                            a = state["anchor"]
-                            state["distance_ft"] = distance_ft(a[0], a[1], state["lat"], state["lon"])
+                        update_distance()
         except Exception as e:
             print("GPS error, retrying:", e)
             time.sleep(5)
 
 
 def main():
+    global alarm
+    os.makedirs(os.path.dirname(SETTINGS_FILE), exist_ok=True)
+    load_settings()
     alarm = DigitalOutputDevice(RELAY_PIN)
     button = Button(BUTTON_PIN, hold_time=3)
 
-    def silence():
+    def pressed():
         with lock:
-            if state["alarms"]:
-                state["silenced"] = True
-        alarm.off()
+            command("silence", "")
 
-    def set_anchor():
+    def held():
         with lock:
-            if state["lat"] is not None:
-                state["anchor"] = (state["lat"], state["lon"])
-                state["distance_ft"] = 0.0
-                print("Anchor set at %.5f, %.5f" % state["anchor"])
-            else:
-                print("Can't set anchor: no GPS fix yet")
+            ok, msg = set_anchor_here()
+        print(msg)
+        chirp(2 if ok else 4)
 
-    button.when_pressed = silence
-    button.when_held = set_anchor
+    button.when_pressed = pressed
+    button.when_held = held
     threading.Thread(target=gps_loop, daemon=True).start()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    state["wind_time"] = time.monotonic()  # give the console time to report after startup
+    state["wind_time"] = state["gps_time"] = time.monotonic()  # grace period after startup
     print("BoatWatch running on port %d" % PORT)
 
-    sounding = False
     while True:
         with lock:
             state["alarms"] = check_alarms(time.monotonic())
-            if not state["alarms"]:
-                state["silenced"] = False  # re-arm once everything is clear
-            should_sound = bool(state["alarms"]) and not state["silenced"]
-        if should_sound and not sounding:
-            print("ALARM:", ", ".join(state["alarms"]))
+            kinds = {kind for kind, _ in state["alarms"]}
+            silenced.intersection_update(kinds)  # a cleared alarm re-arms
+            should_sound = bool(kinds - silenced)
+            was_sounding, state["sounding"] = state["sounding"], should_sound
+        if should_sound and not was_sounding:
+            print("ALARM:", ", ".join(m for _, m in state["alarms"]))
             alarm.blink(on_time=1, off_time=1)
-        elif not should_sound and sounding:
+        elif was_sounding and not should_sound:
             alarm.off()
-        sounding = should_sound
         time.sleep(1)
+
+
+PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>BoatWatch</title>
+<style>
+body{font-family:sans-serif;margin:0;padding:12px;background:#111;color:#eee;font-size:17px}
+h2{font-size:15px;color:#9ab;margin:18px 0 6px;text-transform:uppercase;letter-spacing:1px}
+#banner{padding:14px;border-radius:10px;font-size:22px;font-weight:bold;text-align:center;background:#1b5e20}
+#banner.alarm{background:#b71c1c}#banner.quiet{background:#e65100}
+.big{font-size:30px;font-weight:bold}.row{display:flex;gap:8px;flex-wrap:wrap}
+button{flex:1;min-width:64px;padding:14px 6px;font-size:17px;border:0;border-radius:10px;background:#333;color:#eee}
+button.on{background:#1565c0;font-weight:bold}button.stop{background:#4a2020}
+#silence{width:100%;margin-top:10px;padding:20px;font-size:24px;background:#c62828;font-weight:bold}
+#msg{min-height:22px;color:#fc6;margin-top:8px}svg{display:block;margin:8px auto}
+table{width:100%;border-collapse:collapse}td{padding:6px;border-bottom:1px solid #333}
+</style></head><body>
+<div id="banner">Connecting...</div>
+<button id="silence" onclick="cmd('silence')">SILENCE</button>
+<div id="msg"></div>
+<h2>Wind</h2>
+<div><span class="big" id="wind">--</span> kt, gusts <span class="big" id="gust">--</span> kt
+ from <span id="dir">--</span>&deg; (boat relative)</div>
+<div id="windlim"></div>
+<div class="row">
+ <button data-w="10/5" onclick="cmd('wind','10/5')">10/5</button>
+ <button data-w="15/10" onclick="cmd('wind','15/10')">15/10</button>
+ <button data-w="20/15" onclick="cmd('wind','20/15')">20/15</button>
+ <button data-w="25/20" onclick="cmd('wind','25/20')">25/20</button>
+ <button data-w="30/25" onclick="cmd('wind','30/25')">30/25</button>
+</div><div class="row" style="margin-top:8px">
+ <button onclick="ask('wind','Gust / sustained limits in knots, like 18/12')">Custom</button>
+ <button class="stop" onclick="cmd('wind_off')">Wind alarm off</button>
+</div>
+<h2>Anchor</h2>
+<div id="anchor">--</div>
+<svg id="map" width="220" height="220" viewBox="0 0 220 220"></svg>
+<div class="row">
+ <button onclick="cmd('anchor_set')">Set anchor here</button>
+ <button onclick="cmd('radius_fit')">Fit radius</button>
+</div><div class="row" style="margin-top:8px">
+ <button onclick="cmd('radius_add','-5')">&minus;5 ft</button>
+ <button onclick="cmd('radius_add','5')">+5 ft</button>
+ <button onclick="ask('radius_set','Radius in feet')">Set radius</button>
+ <button class="stop" onclick="if(confirm('Turn off the anchor alarm?'))cmd('anchor_stop')">Anchor off</button>
+</div>
+<h2>Setup and tools</h2>
+<div class="row">
+ <button onclick="cmd('test')">Test alarm</button>
+ <button onclick="check()">System check</button>
+</div>
+<table id="check"></table>
+<script>
+function post(a,v){return fetch('/cmd',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+ body:'a='+a+'&v='+encodeURIComponent(v||'')}).then(r=>r.json())}
+function cmd(a,v){post(a,v).then(r=>{document.getElementById('msg').textContent=r.msg;load()})}
+function ask(a,q){var v=prompt(q);if(v)cmd(a,v)}
+function f0(x){return x==null?'--':Math.round(x)}
+function check(){fetch('/check').then(r=>r.json()).then(rows=>{document.getElementById('check').innerHTML=
+ rows.map(r=>'<tr><td>'+(r[1]?'&#x2705;':'&#x274C;')+' '+r[0]+'</td><td>'+r[2]+'</td></tr>').join('')})}
+function load(){fetch('/json').then(r=>r.json()).then(d=>{
+ var b=document.getElementById('banner');
+ b.textContent=d.alarms.length?d.alarms.join(' | ')+(d.silenced?' (silenced)':''):'All clear';
+ b.className=d.alarms.length?(d.silenced?'quiet':'alarm'):'';
+ document.getElementById('wind').textContent=f0(d.wind_kt);
+ document.getElementById('gust').textContent=f0(d.gust_kt);
+ document.getElementById('dir').textContent=f0(d.wind_dir);
+ var key=d.gust+'/'+d.sustained;
+ document.getElementById('windlim').textContent=d.wind_on?'Alarm at gusts '+d.gust+' or sustained '+d.sustained+' kt':'Wind alarm off';
+ document.querySelectorAll('[data-w]').forEach(e=>e.className=(d.wind_on&&e.dataset.w==key)?'on':'');
+ var m=document.getElementById('map');
+ if(!d.anchor){document.getElementById('anchor').textContent='Anchor alarm off. Hold the button 3 s or tap Set anchor here.';m.innerHTML='';return}
+ document.getElementById('anchor').innerHTML='<span class="big">'+f0(d.distance_ft)+'</span> ft from anchor, radius <span class="big">'+f0(d.radius)+'</span> ft';
+ var s='<circle cx="110" cy="110" r="4" fill="#9ab"/>';
+ if(d.lat!=null){var ft=364812,dx=(d.lon-d.anchor[1])*Math.cos(d.lat*Math.PI/180)*ft,dy=(d.lat-d.anchor[0])*ft,
+  k=95/Math.max(d.radius,Math.hypot(dx,dy)*1.1);
+  s='<circle cx="110" cy="110" r="'+d.radius*k+'" fill="none" stroke="#1565c0" stroke-width="2"/>'+s+
+   '<circle cx="'+(110+dx*k)+'" cy="'+(110-dy*k)+'" r="7" fill="'+(d.distance_ft>d.radius?'#e53935':'#43a047')+'"/>'}
+ m.innerHTML=s}).catch(e=>{var b=document.getElementById('banner');b.textContent='Lost connection to BoatWatch';b.className='alarm'})}
+load();setInterval(load,3000);
+</script></body></html>"""
 
 
 if __name__ == "__main__":

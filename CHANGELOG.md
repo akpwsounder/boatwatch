@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-05 | Pi | boatwatch.py 3 | **Pi dashboard** for the phone and tablets, with the same controls as the phone version. Button: short press silences, hold 3 s sets the anchor. Radius starts at 300 ft until you tap Fit. |
 | 2026-12-05 | Pi | boatwatch.py 2 | Gives the console time to report after startup before warning about missing wind data. |
 | 2026-12-05 | Pi | boatwatch.py 1 | **First Pi program** (`boatwatch.py`): wind alarm from the WS3900, anchor alarm from a USB GPS, a 12 V buzzer and a Silence button, with a status page. |
 | 2026-12-05 | Phone and tablet | 2026-12-05d | **Dashboard starts the watchdog** when an alarm is running and the watchdog isn't. |
