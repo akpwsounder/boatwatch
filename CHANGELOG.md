@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-05 | Phone | install_full.py V2 | Alarm volume is set once per session, so turning it down with the volume buttons during an alarm sticks. |
 | 2026-12-05 | Phone | install_full.py V1 | **First full installer** (`install_full.py`): installs every script and button in one consistent version and saves the old files to a backup folder first. |
 | 2026-12-05 | Phone | watchdog.py | Updated `watchdog.py` on its own. |
 | 2026-12-05 | Phone | install_resume.py | **Auto-resume after a restart**, a watchdog charging fix, and a **Silence-All** button. |
