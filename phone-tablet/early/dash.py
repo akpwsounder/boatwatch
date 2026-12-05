@@ -5,12 +5,14 @@ import boatlog
 PORT = 8081
 HOURS = 12   # how much history the dashboard shows
 
-def read_rows(kind, cols):
-    cutoff = time.time() - HOURS * 3600
+def read_rows(kind, cols, newest_only=False, since=None):
+    cutoff = since if since is not None else time.time() - HOURS * 3600
     rows = []
-    for p in glob.glob(os.path.join(boatlog._dir(), kind + "_*.csv")):
-        if os.path.getmtime(p) < cutoff:
-            continue
+    files = [p for p in glob.glob(os.path.join(boatlog._dir(), kind + "_*.csv"))
+             if os.path.getmtime(p) >= cutoff]
+    if newest_only and files:
+        files = [max(files, key=os.path.getmtime)]
+    for p in files:
         try:
             with open(p, newline="") as f:
                 for r in csv.DictReader(f):
@@ -34,11 +36,15 @@ def read_rows(kind, cols):
     return rows
 
 def data():
+    # Show only the current anchoring: the newest anchor log (one per Anchor-Set),
+    # and wind from the time that anchor was set. With no anchor log, the last HOURS of wind.
+    anchor = read_rows("anchor", ["lat", "lon", "accuracy_ft", "dist_ft",
+                                  "anchor_lat", "anchor_lon", "radius_ft"], newest_only=True)
+    since = anchor[0][0] if anchor else None
     return {
         "now": int(time.time()),
-        "wind": read_rows("wind", ["wind_kt", "gust_kt", "wind_dir"]),
-        "anchor": read_rows("anchor", ["lat", "lon", "accuracy_ft", "dist_ft",
-                                       "anchor_lat", "anchor_lon", "radius_ft"]),
+        "wind": read_rows("wind", ["wind_kt", "gust_kt", "wind_dir"], since=since),
+        "anchor": anchor,
     }
 
 PAGE = r'''<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
