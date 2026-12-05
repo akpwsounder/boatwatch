@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-05 | Phone | install_full.py V3 | **Wind-Monitor**: wind readings, true wind and dashboard with no wind alarm, for underway. With no anchor alarm running, the dashboard shows the last 3 hours. |
 | 2026-12-05 | Phone | install_full.py V2 | Alarm volume is set once per session, so turning it down with the volume buttons during an alarm sticks. |
 | 2026-12-05 | Phone | install_full.py V1 | **First full installer** (`install_full.py`): installs every script and button in one consistent version and saves the old files to a backup folder first. |
 | 2026-12-05 | Phone | watchdog.py | Updated `watchdog.py` on its own. |
