@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-05 | Phone | buttons 3 | **Boat-Dashboard** button: starts `dash.py` and opens it in Chrome. |
 | 2026-12-05 | Phone | dash.py 1 | **First dashboard** (`dash.py`): a page on the phone at port 8081 showing the last 12 hours of wind and anchor logs. |
 | 2026-12-04 | Phone | boatlog.py 1 | **Logging** (`boatlog.py`): every wind reading (with direction, temperature, pressure and humidity) and every anchor GPS check is saved to CSV files in the BoatLog folder. Applied to the alarms by `patch_log.py`. |
 | 2026-12-04 | Phone | anchor.py 3 | GPS fixes **without an accuracy value** count as 10 m, ready for a Bluetooth GPS through a mock location app. |
