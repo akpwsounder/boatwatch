@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-05 | Phone | install_restore.py | **Restore**: adds `restore.sh` and `RESTORE.txt`, and Backup saves them with every backup. |
 | 2026-12-05 | Phone | icon_install.py V2 | **Color-coded home screen icons** for the widget buttons, with the text clear of the Termux badge. |
 | 2026-12-05 | Tablet | tablet_install.py V1 | **First tablet installer**: the tablet repeats and controls the boat phone's alarms. |
 | 2026-12-05 | Phone | install_full.py V5 | The sounding alarm is shared with the dashboard and tablet, and the dashboard gets control buttons. First version sent with the **Wind-Set** button (type any limits, like `18 12`). V4 was built during the chat but never sent as a file. |
