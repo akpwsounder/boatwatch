@@ -21,8 +21,23 @@ def fail(msg):
     toast("Fix-IP: " + msg)
     sys.exit(1)
 
+def run_out(cmd):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=10).stdout
+    except Exception:
+        return ""
+
 def hotspot_ip():
-    out = subprocess.run(["ip", "-4", "addr"], capture_output=True, text=True).stdout
+    # Ask the kernel directly for the hotspot interface's address (no extra packages needed).
+    import fcntl, struct
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    for name in ("swlan0", "ap0", "wlan1", "softap0"):
+        try:
+            res = fcntl.ioctl(s.fileno(), 0x8915, struct.pack("256s", name.encode()))
+            return socket.inet_ntoa(res[20:24])
+        except OSError:
+            pass
+    out = run_out(["ip", "-4", "addr"])
     for line in out.splitlines():
         m = re.search(r"inet (\d+\.\d+\.\d+\.\d+)/\d+.*\b(swlan0|ap0|wlan1)\b", line)
         if m:
@@ -42,7 +57,7 @@ def find_console(me):
         cands.append(open(SAVED).read().strip())
     except OSError:
         pass
-    out = subprocess.run(["ip", "neigh"], capture_output=True, text=True).stdout
+    out = run_out(["ip", "neigh"])
     cands += re.findall(r"^(\d+\.\d+\.\d+\.\d+) ", out, re.M)
     for ip in cands:
         if ip and ip != me and has_api(ip):
