@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-05 | Phone | nav.py | Updated `nav.py` (compass and true wind) on its own. |
 | 2026-12-05 | Phone | install_compass.py | **Compass and true wind** installer: adds `nav.py` and `compass_cal.py` and updates the wind, anchor, dashboard and logging scripts. True wind uses the phone's compass and GPS course. |
 | 2026-12-05 | Phone | heading.py 2 | Compass test changed for a phone lying flat with its top toward the bow. |
 | 2026-12-05 | Phone | heading.py 1 | **Compass test** (`heading.py`): prints the phone's compass heading, for a phone standing upright with its back toward the bow. |
