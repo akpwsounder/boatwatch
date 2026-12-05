@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-05 | Phone | fixip.py 1 | **First Fix-IP** (`fixip.py`): finds the Ecowitt console on the hotspot and points its Customized upload at the phone's current address, using the console's local API. Only writes when the current settings read back exactly as expected. |
 | 2026-12-05 | Phone | checkip.py | **Check-IP** button (`checkip.py`): warns when the hotspot address no longer matches the one saved for the console. |
 | 2026-12-05 | Phone | buttons 5 | **Wind-10-5** button for glass-calm nights at short scope. |
 | 2026-12-05 | Phone | radius.py 2 | **Radius-Set** button: type an exact anchor radius in feet. |
