@@ -1,5 +1,5 @@
 import os, csv, time
-START = time.strftime("%Y-%m-%d_%H%M")
+START = time.strftime("%Y-%m-%d_%H%M%S")
 
 def _dir():
     shared = os.path.expanduser("~/storage/shared")
