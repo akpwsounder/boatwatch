@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-05 | Phone | dash.py 5 | Guide updated: Fix-IP, a table of every button, and how to change console settings by hand. |
 | 2026-12-05 | Phone | buttons 6 | **Fix-IP** button, and every wind button runs Fix-IP before it starts the alarm. |
 | 2026-12-05 | Phone | fixip.py 2 | Fix-IP reads the hotspot address straight from the phone's network interface, with no extra packages needed. |
 | 2026-12-05 | Phone | fixip.py 1 | **First Fix-IP** (`fixip.py`): finds the Ecowitt console on the hotspot and points its Customized upload at the phone's current address, using the console's local API. Only writes when the current settings read back exactly as expected. |

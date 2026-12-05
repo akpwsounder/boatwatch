@@ -318,7 +318,8 @@ html{scroll-padding-top:10px}
 <li>Console on <b>12V USB power</b> (Wi-Fi is off on batteries). Phone on the charger.</li>
 <li>Phone <b>hotspot on</b>, mobile data can stay on or off. Console connects to it.</li>
 <li>Open Termux, swipe from the left edge, and <b>kill old sessions</b>.</li>
-<li>Tap <b>Wind-15-10</b>.</li>
+<li>Tap <b>Fix-IP</b> and wait for its pop-up ("all good" or "console updated").</li>
+<li>Tap <b>Wind-15-10</b>, or <b>Wind-10-5</b> on a glass-calm night at short scope.</li>
 <li>Tap <b>Anchor-Set</b>. Enter the position from the chartplotter on one line, like <code>60 40.195 148 2.935</code>. Then the radius.</li>
 <li>Radius = <b>rode out + boat length + about 50 ft</b>. Example: 200 ft rode on the 24 ft boat = 275 ft.</li>
 <li>Check the confirmed position matches the plotter, then tap <b>Boat-Dashboard</b>.</li>
@@ -328,12 +329,15 @@ html{scroll-padding-top:10px}
 </ol></section>
 
 <section id="buttons"><h2>Buttons</h2><table>
-<tr><td>Wind-15-10</td><td>Alarm at 15 kt gust or 10 kt sustained. Starting any wind button replaces the one running.</td></tr>
+<tr><td>Fix-IP</td><td>Points the console at the phone's current IP. Safe to tap anytime. Wind buttons also run it first.</td></tr>
+<tr><td>Wind-10-5</td><td>Alarm at 10 kt gust or 5 kt sustained. For calm nights at 2:1 to 2.5:1 scope.</td></tr>
+<tr><td>Wind-15-10</td><td>Alarm at 15 kt gust or 10 kt sustained. Buttons are gust first, then sustained. Starting any wind button replaces the one running.</td></tr>
 <tr><td>Wind-20-15</td><td>Next step up, after letting out more scope.</td></tr>
 <tr><td>Wind-25-20, 30-25</td><td>Rough nights.</td></tr>
 <tr><td>Wind-Test-1-1</td><td>Alarms on any wind. For testing only.</td></tr>
 <tr><td>Wind-Stop</td><td>Stops the wind alarm.</td></tr>
 <tr><td>Anchor-Set</td><td>Starts or resets the anchor alarm. Press Enter at the position prompt to use the phone's current spot.</td></tr>
+<tr><td>Radius-Set</td><td>Type an exact anchor radius in feet for the running anchor alarm.</td></tr>
 <tr><td>Radius+5, Radius-5</td><td>Change the running anchor radius by 5 ft.</td></tr>
 <tr><td>Anchor-Stop</td><td>Stops the anchor alarm.</td></tr>
 <tr><td>Boat-Dashboard</td><td>Live wind, swing track and charts. View only.</td></tr>
@@ -362,6 +366,7 @@ html{scroll-padding-top:10px}
 <section id="scope"><h2>Scope guide</h2><ul>
 <li>Figure scope from <b>high-tide depth plus bow height</b>, not the depth at drop.</li>
 <li>Calm, good holding, anchor backed down hard: <b>3:1</b>, 4:1 if room allows.</li>
+<li>Glass calm, no current, good holding: 2:1 to 2.5:1 only with <b>Wind-10-5</b> and a tight radius (rode + boat length + 30 ft). If it alarms, go to at least 3:1 and switch to Wind-15-10.</li>
 <li>Alarm at 10 kt sustained or 15 kt gusts: <b>5:1 to 7:1</b>.</li>
 <li>20 to 25 kt gusts: anchor watch, more scope, consider moving at first light.</li>
 <li>If wind of 10 to 15 kt is forecast, let out more at dusk instead of waiting for the alarm.</li>
@@ -369,8 +374,9 @@ html{scroll-padding-top:10px}
 
 <section id="fix"><h2>Troubleshooting</h2><table>
 <tr><td>Stuck or "timed out"</td><td>Stop both alarms, kill extra Termux sessions, Settings, Apps, Termux:API, <b>Force stop</b>. Start the alarms again.</td></tr>
-<tr><td>No station data</td><td>Console on 12V power? Hotspot on? Hotspot IP changed? In Termux run <code>ip -4 addr | grep inet</code> and look at the <b>swlan0</b> line.</td></tr>
-<tr><td>Change console settings offline</td><td>Hold the console's <b>TEMP</b> button to start its setup hotspot, join it, open <code>192.168.4.1</code>. Weather services, Customized: protocol <b>Ecowitt</b>, server = phone IP, path <code>/data/report/</code>, port <code>8080</code>, shortest interval.</td></tr>
+<tr><td>No station data</td><td>Console on 12V power and joined to the hotspot? Tap <b>Fix-IP</b>. It finds the console and points it at the phone's current IP.</td></tr>
+<tr><td>Fix-IP can't find the console</td><td>Check the console's Wi-Fi icon. If it lost the network, set it up again from its setup page (below).</td></tr>
+<tr><td>Change console settings by hand</td><td><b>WS View Plus</b> app works on the hotspot with no internet. Or hold the console's <b>TEMP</b> button, join its setup hotspot, open <code>192.168.4.1</code>. Weather services, Customized: protocol <b>Ecowitt</b>, server = phone IP, path <code>/data/report/</code>, port <code>8080</code>, shortest interval.</td></tr>
 <tr><td>Alarm won't stop</td><td>Tap Silence, or the Stop button. Last resort: Termux notification, <b>Exit</b>.</td></tr>
 <tr><td>Dashboard old or blank</td><td>Tap Boat-Dashboard again. It shows only data since the latest Anchor-Set.</td></tr>
 <tr><td class="a">Never tap</td><td><b>Release wakelock</b> in the Termux notification while alarms run. The phone may sleep and stop them.</td></tr>
@@ -381,7 +387,8 @@ html{scroll-padding-top:10px}
 <li>Termux:API: Location <b>Allow all the time</b>, precise on. Notifications on.</li>
 <li>Device care, Auto optimization: <b>Auto restart off</b>.</li>
 <li>Hotspot timeout: <b>Never</b>.</li>
-<li>Logs: My Files, Internal storage, <b>BoatLog</b>. Scripts live in Termux home: wind.py, anchor.py, dash.py, boatstatus.py, boatlog.py, radius.py.</li>
+<li>Logs: My Files, Internal storage, <b>BoatLog</b>. Scripts live in Termux home: wind.py, anchor.py, dash.py, boatstatus.py, boatlog.py, radius.py, fixip.py.</li>
+<li>Updating a script: a file opened with Termux lands in <code>~/downloads</code>, sometimes renamed like <code>dash (1).py</code>. Check with <code>ls ~/downloads</code> before copying.</li>
 </ul></section>
 </div></body></html>'''
 
