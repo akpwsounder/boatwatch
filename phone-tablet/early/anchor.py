@@ -1,4 +1,4 @@
-import subprocess, json, math, time, os, threading
+import subprocess, json, math, time, os, threading, re, sys
 
 VOLUME = 10        # alarm volume, 0 to 15
 CHECK_SEC = 15     # seconds between GPS checks
@@ -29,30 +29,38 @@ def get_fix():
     except Exception:
         return None
 
-def parse_coord(s, is_lon):
-    u = s.strip().upper()
-    if is_lon:
-        neg = "E" not in u          # West assumed unless you type E
+def parse_position(s):
+    u = s.upper()
+    nums = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", u)]
+    a = [abs(n) for n in nums]
+    if len(a) == 2:
+        lat, lon = a
+    elif len(a) == 4 and a[1] < 60 and a[3] < 60:
+        lat, lon = a[0] + a[1] / 60, a[2] + a[3] / 60
+    elif len(a) == 6 and max(a[1], a[2], a[4], a[5]) < 60:
+        lat = a[0] + a[1] / 60 + a[2] / 3600
+        lon = a[3] + a[4] / 60 + a[5] / 3600
     else:
-        neg = u.startswith("-") or "S" in u
-    for ch in "NSEW°'\"-,":
-        u = u.replace(ch, " ")
-    parts = [float(p) for p in u.split()]
-    val = sum(p / 60 ** i for i, p in enumerate(parts[:3]))
-    return -val if neg else val
+        raise ValueError
+    if lat > 90 or lon > 180:
+        raise ValueError
+    if "S" in u or nums[0] < 0:
+        lat = -lat
+    if "E" not in u:
+        lon = -lon     # West assumed unless you type E
+    return lat, lon
+
+def ddm(v, pos, neg):
+    h = pos if v >= 0 else neg
+    v = abs(v)
+    d = int(v)
+    return "%d°%06.3f' %s" % (d, (v - d) * 60, h)
 
 def dist_m(lat1, lon1, lat2, lon2):
     p1, p2 = math.radians(lat1), math.radians(lat2)
     dp, dl = p2 - p1, math.radians(lon2 - lon1)
     h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
     return 2 * 6371000 * math.asin(math.sqrt(h))
-
-def ask(prompt, parse):
-    while True:
-        try:
-            return parse(input(prompt))
-        except Exception:
-            print("Could not read that, try again.")
 
 def status(title, content):
     bg("termux-notification", "--id", "anchorstatus", "--title", title,
@@ -67,22 +75,51 @@ def alarm_round(reason):
     run("termux-tts-speak", "-s", "ALARM", "Anchor alarm. " + reason)
 
 print("ANCHOR ALARM SETUP")
-print("Coordinates like 60 46.123 (degrees minutes) or 60.76872 work.")
-lat_in = input("Anchor latitude, or just press Enter to use current GPS: ").strip()
-if lat_in:
-    lat = parse_coord(lat_in, False)
-    lon = ask("Anchor longitude (West assumed), e.g. 147 54.210: ",
-              lambda s: parse_coord(s, True))
-else:
-    print("Getting GPS fix...", flush=True)
-    fix = None
-    while not fix or fix[2] > MAX_ACC_M:
-        fix = get_fix()
-        if fix:
-            print("Accuracy %d ft" % (fix[2] * FT), flush=True)
+print("Enter the anchor position on one line, for example:")
+print("  61 13.066 N 149 44.596 W")
+print("Or just press Enter to use your current GPS position.")
+while True:
+    s = input("Anchor position: ").strip()
+    if not s:
+        lat = lon = None
+        break
+    try:
+        lat, lon = parse_position(s)
+        break
+    except Exception:
+        print("Could not read that. Example: 61 13.066 149 44.596")
+while True:
+    try:
+        radius_ft = float(input("Alarm radius in feet: "))
+        break
+    except ValueError:
+        print("Enter a number, like 250")
+
+print("Checking GPS...", flush=True)
+fix = None
+for i in range(4):
+    f = get_fix()
+    if f and f[2] <= MAX_ACC_M:
+        fix = f
+        break
+if lat is None:
+    while not fix:
+        f = get_fix()
+        if f and f[2] <= MAX_ACC_M:
+            fix = f
     lat, lon = fix[0], fix[1]
-radius_ft = ask("Alarm radius in feet: ", float)
-print("Anchor at %.5f, %.5f. Radius %d ft." % (lat, lon, radius_ft), flush=True)
+elif fix:
+    d = dist_m(lat, lon, fix[0], fix[1]) * FT
+    if d > 5280:
+        ans = input("That is %.1f miles from where you are now. Use it anyway? (y/n): "
+                    % (d / 5280))
+        if not ans.strip().lower().startswith("y"):
+            print("Cancelled. Tap Anchor-Set to start over.")
+            sys.exit()
+else:
+    print("No GPS fix yet, so the position could not be checked.")
+print("Anchor at %s %s. Radius %d ft."
+      % (ddm(lat, "N", "S"), ddm(lon, "E", "W"), radius_ft), flush=True)
 
 outside = 0
 last_good = time.time()
