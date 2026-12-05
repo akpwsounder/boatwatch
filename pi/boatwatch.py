@@ -64,7 +64,7 @@ class Handler(BaseHTTPRequestHandler):
                 state["wind_kt"] = float(f["windspeedmph"]) * MPH_TO_KT
                 state["gust_kt"] = float(f["windgustmph"]) * MPH_TO_KT
                 state["wind_dir"] = int(float(f.get("winddir", 0)))
-                state["wind_time"] = time.time()
+                state["wind_time"] = time.monotonic()
             except (KeyError, ValueError):
                 pass
         self.send_response(200)
@@ -108,7 +108,7 @@ def gps_loop():
                 if report.get("class") == "TPV" and report.get("mode", 0) >= 2:
                     with lock:
                         state["lat"], state["lon"] = report.get("lat"), report.get("lon")
-                        state["gps_time"] = time.time()
+                        state["gps_time"] = time.monotonic()
                         if state["anchor"]:
                             a = state["anchor"]
                             state["distance_ft"] = distance_ft(a[0], a[1], state["lat"], state["lon"])
@@ -141,13 +141,13 @@ def main():
     threading.Thread(target=gps_loop, daemon=True).start()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    state["wind_time"] = time.time()  # give the console time to report after startup
+    state["wind_time"] = time.monotonic()  # give the console time to report after startup
     print("BoatWatch running on port %d" % PORT)
 
     sounding = False
     while True:
         with lock:
-            state["alarms"] = check_alarms(time.time())
+            state["alarms"] = check_alarms(time.monotonic())
             if not state["alarms"]:
                 state["silenced"] = False  # re-arm once everything is clear
             should_sound = bool(state["alarms"]) and not state["silenced"]
