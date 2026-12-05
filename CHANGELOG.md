@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-05 | Phone | install_full.py V6 | Guide updated for silent tablets: any number of tablets can monitor and control the phone. |
 | 2026-12-05 | Tablet | tablet_install.py V3 | **Tablets become silent monitors:** they mirror the phone's status and show when an alarm is sounding, but never make sound. The phone and watch band are the alarms. |
 | 2026-12-05 | Tablet | tablet_install.py V2 | Tablet gets its own icons and buttons: Tablet-Watch, Tablet-Stop, Tablet-Dashboard and Tablet-Silence. |
 | 2026-12-05 | Phone | install_restore.py | **Restore**: adds `restore.sh` and `RESTORE.txt`, and Backup saves them with every backup. |
