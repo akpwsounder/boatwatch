@@ -25,7 +25,7 @@ def get_fix():
     out = run("termux-location", "-p", "gps", "-r", "once", timeout=60)
     try:
         d = json.loads(out)
-        return d["latitude"], d["longitude"], d.get("accuracy", 999)
+        return d["latitude"], d["longitude"], d.get("accuracy") or 10
     except Exception:
         return None
 

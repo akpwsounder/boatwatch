@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-04 | Phone | anchor.py 3 | GPS fixes **without an accuracy value** count as 10 m, ready for a Bluetooth GPS through a mock location app. |
 | 2026-12-04 | Phone | boatstatus.py 1 | **One combined status notification** for wind and anchor (`boatstatus.py`), so the two no longer swap places. Applied to the alarms by `patch_status.py`; each Stop button clears only its own line. |
 | 2026-12-04 | Phone | anchor.py 2 | Anchor position entered **on one line**, in degrees and minutes or decimal degrees, shown back in chartplotter format, with a warning if it is more than a mile from the phone. |
 | 2026-12-04 | Phone | anchor.py 1 | **First anchor alarm** (`anchor.py`): enter the anchor's position (or use the current GPS position) and a radius in feet. Checks GPS every 15 seconds and alarms after two readings outside the circle, or after 3 minutes without a good fix. Anchor-Set and Anchor-Stop buttons; the Stop buttons only release the wake lock when neither alarm is running. |
