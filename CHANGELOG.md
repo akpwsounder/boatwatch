@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-05 | Phone | radius.py 1 | **Radius+5 and Radius-5** buttons (`radius.py`) change the running anchor alarm's radius. `patch_radius.py` makes `anchor.py` read the radius from `~/.anchor_radius`, and Anchor-Stop removes that file. |
 | 2026-12-05 | Phone | dash.py 2 | Dashboard estimates **true wind direction** at anchor, assuming the bow points toward the anchor. |
 | 2026-12-05 | Phone | buttons 3 | **Boat-Dashboard** button: starts `dash.py` and opens it in Chrome. |
 | 2026-12-05 | Phone | dash.py 1 | **First dashboard** (`dash.py`): a page on the phone at port 8081 showing the last 12 hours of wind and anchor logs. |

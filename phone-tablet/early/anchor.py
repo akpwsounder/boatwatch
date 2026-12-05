@@ -9,6 +9,7 @@ ALARM_ROUNDS = 6   # rounds per alarm burst
 REPEAT_MIN = 2     # pause between bursts
 SNOOZE_MIN = 10    # quiet time after you tap Silence
 ACK = os.path.expanduser("~/anchor_ack")
+RADIUS_FILE = os.path.expanduser("~/.anchor_radius")
 FT = 3.28084
 
 def run(*cmd, timeout=30):
@@ -121,6 +122,7 @@ else:
 print("Anchor at %s %s. Radius %d ft."
       % (ddm(lat, "N", "S"), ddm(lon, "E", "W"), radius_ft), flush=True)
 
+open(RADIUS_FILE, "w").write(str(radius_ft))
 outside = 0
 last_good = time.time()
 quiet_until = 0
@@ -136,6 +138,10 @@ while True:
         rounds = 0
         run("termux-notification-remove", "anchoralarm")
         print("Silenced for %d minutes" % SNOOZE_MIN, flush=True)
+    try:
+        radius_ft = float(open(RADIUS_FILE).read())
+    except (OSError, ValueError):
+        pass
     fix = get_fix()
     now = time.time()
     reason = None
