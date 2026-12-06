@@ -10,8 +10,11 @@ Physical button: short press = silence, hold 3 s = set anchor here
 
 Compass (optional): Adafruit BNO085 on I2C gives boat heading, which turns
 the wind sensor's boat-relative direction into a true direction.
+
+Shore alerts (optional): a Meshtastic radio on USB sends alarm messages to a
+second Meshtastic radio you carry ashore. No internet needed.
 """
-import json, math, os, subprocess, threading, time
+import glob, json, math, os, queue, subprocess, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 from gpiozero import Button, DigitalOutputDevice
@@ -30,6 +33,9 @@ SETTINGS_FILE = os.path.expanduser("~/boatwatch/settings.json")
 MPH_TO_KT = 0.868976
 FT_PER_DEG = 364812.0      # feet per degree of latitude
 GPS_COURSE_MIN_KT = 3.0    # boat speed needed to set the compass from GPS course
+MESH_PORT = None           # Meshtastic radio's port; None = find the RAK radio automatically
+MESH_REPEAT_MIN = 5        # repeat shore alerts this often while an alarm is still sounding
+MESH_STATUS_MIN = 60       # "all OK" message to shore this often; 0 turns it off
 
 # Saved settings: survive reboots and power cuts
 settings = {"wind_on": True, "gust": 15.0, "sustained": 10.0,
@@ -46,6 +52,8 @@ silenced = set()
 lock = threading.Lock()
 alarm = None  # the relay, set up in main()
 compass = None  # the BNO085, set up in compass_loop()
+mesh = None  # the Meshtastic radio, set up in mesh_loop()
+mesh_queue = queue.Queue(maxsize=10)
 
 
 def load_settings():
@@ -172,6 +180,11 @@ def command(action, value):
             return "An alarm is already sounding"
         alarm.blink(on_time=0.5, off_time=0.5, n=3, background=True)
         return "Test alarm"
+    elif action == "mesh_test":
+        if mesh is None:
+            return "Shore radio not connected. Run System check"
+        mesh_send("BoatWatch test message", bell=True)
+        return "Test message sent to the shore radio"
     else:
         return "Unknown command"
     save_settings()
@@ -208,6 +221,57 @@ def compass_command(action, value):
     return msg
 
 
+def mesh_send(text, bell=False):
+    """Queue a message for the shore radio. Dropped if the queue is full."""
+    try:
+        mesh_queue.put_nowait(("\a" if bell else "") + text)
+    except queue.Full:
+        pass
+
+
+def mesh_port():
+    if MESH_PORT:
+        return MESH_PORT
+    found = [p for p in glob.glob("/dev/serial/by-id/*") if "RAK" in p or "Meshtastic" in p]
+    return found[0] if found else None
+
+
+def mesh_loop():
+    """Send queued messages through the Meshtastic radio, if one is connected."""
+    global mesh
+    try:
+        import meshtastic.serial_interface
+    except ImportError:
+        print("Meshtastic library not installed; running without shore alerts")
+        return
+    while True:
+        port = mesh_port()
+        if port is None:
+            time.sleep(60)
+            continue
+        try:
+            mesh = meshtastic.serial_interface.SerialInterface(devPath=port)
+            print("Shore radio connected on", port)
+            while True:
+                mesh.sendText(mesh_queue.get())
+                time.sleep(2)  # be gentle with the radio
+        except BaseException as e:  # the library can exit on errors; just retry
+            mesh = None
+            print("Shore radio problem, retrying in 60 s:", e)
+            time.sleep(60)
+
+
+def status_line():
+    """Short status for the hourly shore message. Called with the lock held."""
+    s = state
+    parts = ["BoatWatch OK"]
+    if s["wind_kt"] is not None:
+        parts.append("wind %.0f g%.0f kt" % (s["wind_kt"], s["gust_kt"]))
+    if settings["anchor"] and s["distance_ft"] is not None:
+        parts.append("anchor %.0f/%.0f ft" % (s["distance_ft"], settings["radius"]))
+    return ". ".join(parts)
+
+
 def system_check():
     now = time.monotonic()
 
@@ -226,6 +290,7 @@ def system_check():
         ["Compass", compass_age < 10,
          ("reading, accuracy %s" % accuracy_words.get(accuracy, "unknown")) if state["compass_time"]
          else "not detected (optional)"],
+        ["Shore radio", mesh is not None, "connected" if mesh is not None else "not connected (optional)"],
         ["Power", run(["vcgencmd", "get_throttled"]) == "throttled=0x0", run(["vcgencmd", "get_throttled"])],
         ["Temperature", True, run(["vcgencmd", "measure_temp"])],
         ["Uptime", True, run(["uptime", "-p"])],
@@ -363,18 +428,36 @@ def main():
     button.when_held = held
     threading.Thread(target=gps_loop, daemon=True).start()
     threading.Thread(target=compass_loop, daemon=True).start()
+    threading.Thread(target=mesh_loop, daemon=True).start()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     state["wind_time"] = state["gps_time"] = time.monotonic()  # grace period after startup
     print("BoatWatch running on port %d" % PORT)
 
+    announced = set()  # alarm kinds already sent to the shore radio
+    last_mesh = last_status = time.monotonic()
     while True:
         with lock:
-            state["alarms"] = check_alarms(time.monotonic())
+            now = time.monotonic()
+            state["alarms"] = check_alarms(now)
             kinds = {kind for kind, _ in state["alarms"]}
             silenced.intersection_update(kinds)  # a cleared alarm re-arms
             should_sound = bool(kinds - silenced)
             was_sounding, state["sounding"] = state["sounding"], should_sound
+            active = [m for k, m in state["alarms"] if k not in silenced]
+            new_kinds = (kinds - silenced) - announced
+            if active and (new_kinds or now - last_mesh > MESH_REPEAT_MIN * 60):
+                mesh_send("BoatWatch ALARM: " + ". ".join(active), bell=True)
+                announced |= kinds - silenced
+                last_mesh = now
+            elif not kinds and announced:
+                mesh_send("BoatWatch: all clear")
+                announced = set()
+            announced &= kinds
+            if MESH_STATUS_MIN and now - last_status > MESH_STATUS_MIN * 60:
+                if not active:
+                    mesh_send(status_line())
+                last_status = now
         if should_sound and not was_sounding:
             print("ALARM:", ", ".join(m for _, m in state["alarms"]))
             alarm.blink(on_time=1, off_time=1)
@@ -440,6 +523,8 @@ table{width:100%;border-collapse:collapse}td{padding:6px;border-bottom:1px solid
 <div class="row">
  <button onclick="cmd('test')">Test alarm</button>
  <button onclick="check()">System check</button>
+</div><div class="row" style="margin-top:8px">
+ <button onclick="cmd('mesh_test')">Test shore radio</button>
 </div>
 <table id="check"></table>
 <script>
