@@ -7,6 +7,9 @@ Dashboard for the phone and tablets: http://192.168.50.1:8080/
 
 Physical button: short press = silence, hold 3 s = set anchor here
 (2 short chirps = anchor set, 4 chirps = no GPS fix yet).
+
+Compass (optional): Adafruit BNO085 on I2C gives boat heading, which turns
+the wind sensor's boat-relative direction into a true direction.
 """
 import json, math, os, subprocess, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -26,17 +29,23 @@ SETTINGS_FILE = os.path.expanduser("~/boatwatch/settings.json")
 
 MPH_TO_KT = 0.868976
 FT_PER_DEG = 364812.0      # feet per degree of latitude
+GPS_COURSE_MIN_KT = 3.0    # boat speed needed to set the compass from GPS course
 
 # Saved settings: survive reboots and power cuts
 settings = {"wind_on": True, "gust": 15.0, "sustained": 10.0,
-            "anchor": None, "radius": DEFAULT_RADIUS_FT}
+            "anchor": None, "radius": DEFAULT_RADIUS_FT,
+            "compass_offset": 0.0, "compass_reversed": False}
 # Live readings: not saved
 state = {"wind_kt": None, "gust_kt": None, "wind_dir": None, "wind_time": 0.0,
          "lat": None, "lon": None, "gps_time": 0.0, "distance_ft": None,
+         "track": None, "speed_kt": None,
+         "raw_yaw": None, "heading": None, "true_wind_dir": None,
+         "compass_accuracy": None, "compass_time": 0.0,
          "alarms": [], "sounding": False}
 silenced = set()
 lock = threading.Lock()
 alarm = None  # the relay, set up in main()
+compass = None  # the BNO085, set up in compass_loop()
 
 
 def load_settings():
@@ -72,6 +81,23 @@ def update_distance():
         state["distance_ft"] = distance_ft(a[0], a[1], state["lat"], state["lon"])
     else:
         state["distance_ft"] = None
+
+
+def compass_heading(raw_yaw):
+    """Turn the sensor's raw yaw into a true heading using the saved offset."""
+    h = raw_yaw if settings["compass_reversed"] else -raw_yaw
+    return (h + settings["compass_offset"]) % 360
+
+
+def update_heading():
+    if state["raw_yaw"] is None:
+        state["heading"] = state["true_wind_dir"] = None
+        return
+    state["heading"] = compass_heading(state["raw_yaw"])
+    if state["wind_dir"] is not None:
+        state["true_wind_dir"] = (state["heading"] + state["wind_dir"]) % 360
+    else:
+        state["true_wind_dir"] = None
 
 
 def check_alarms(now):
@@ -129,6 +155,8 @@ def command(action, value):
         update_distance()
         save_settings()
         return "Anchor alarm off"
+    if action.startswith("compass"):
+        return compass_command(action, value)
     if not settings["anchor"] and action.startswith("radius"):
         return "Set the anchor first"
     if action == "radius_add":
@@ -150,6 +178,36 @@ def command(action, value):
     return "Radius %.0f ft" % settings["radius"]
 
 
+def compass_command(action, value):
+    """Compass setup from the dashboard. Called with the lock held."""
+    if state["raw_yaw"] is None or time.monotonic() - state["compass_time"] > 10:
+        return "Compass not reading. Check its cable and run System check"
+    if action == "compass_reverse":
+        settings["compass_reversed"] = not settings["compass_reversed"]
+        msg = "Compass direction reversed. Set the heading again"
+    elif action == "compass_save":
+        if compass is None:
+            return "Compass not connected"
+        try:
+            compass.save_calibration_data()
+        except Exception as e:
+            return "Could not save calibration: %s" % e
+        return "Compass calibration saved in the sensor"
+    else:
+        if action == "compass_gps":
+            if state["speed_kt"] is None or state["speed_kt"] < GPS_COURSE_MIN_KT or state["track"] is None:
+                return "Go at least %.0f kt in a straight line first" % GPS_COURSE_MIN_KT
+            true_heading = state["track"]
+        else:  # compass_set: heading typed in by hand
+            true_heading = float(value) % 360
+        settings["compass_offset"] = 0.0
+        settings["compass_offset"] = (true_heading - compass_heading(state["raw_yaw"])) % 360
+        msg = "Heading set to %.0f\u00b0" % true_heading
+    save_settings()
+    update_heading()
+    return msg
+
+
 def system_check():
     now = time.monotonic()
 
@@ -160,9 +218,14 @@ def system_check():
             return "not available"
     with lock:
         wind_age, gps_age = now - state["wind_time"], now - state["gps_time"]
+        compass_age, accuracy = now - state["compass_time"], state["compass_accuracy"]
+    accuracy_words = {0: "unreliable", 1: "low", 2: "medium", 3: "high"}
     return [
         ["Weather station", wind_age < WIND_STALE_S, "last report %.0f s ago" % wind_age],
         ["GPS", gps_age < GPS_STALE_S, "last fix %.0f s ago" % gps_age if state["gps_time"] else "no fix since start"],
+        ["Compass", compass_age < 10,
+         ("reading, accuracy %s" % accuracy_words.get(accuracy, "unknown")) if state["compass_time"]
+         else "not detected (optional)"],
         ["Power", run(["vcgencmd", "get_throttled"]) == "throttled=0x0", run(["vcgencmd", "get_throttled"])],
         ["Temperature", True, run(["vcgencmd", "measure_temp"])],
         ["Uptime", True, run(["uptime", "-p"])],
@@ -206,6 +269,7 @@ class Handler(BaseHTTPRequestHandler):
                 state["gust_kt"] = float(f["windgustmph"]) * MPH_TO_KT
                 state["wind_dir"] = int(float(f.get("winddir", 0)))
                 state["wind_time"] = time.monotonic()
+                update_heading()
             except (KeyError, ValueError):
                 pass
         self.reply(b"")
@@ -230,10 +294,52 @@ def gps_loop():
                     with lock:
                         state["lat"], state["lon"] = report.get("lat"), report.get("lon")
                         state["gps_time"] = time.monotonic()
+                        state["track"] = report.get("track")
+                        speed = report.get("speed")  # metres per second
+                        state["speed_kt"] = None if speed is None else speed * 1.943844
                         update_distance()
         except Exception as e:
             print("GPS error, retrying:", e)
             time.sleep(5)
+
+
+def quaternion_to_yaw(i, j, k, real):
+    """Yaw angle in degrees from the sensor's rotation quaternion."""
+    return math.degrees(math.atan2(2 * (real * k + i * j), 1 - 2 * (j * j + k * k)))
+
+
+def compass_loop():
+    """Read the BNO085 compass if one is connected. Runs quietly without one."""
+    global compass
+    try:
+        import board, busio
+        from adafruit_bno08x import BNO_REPORT_ROTATION_VECTOR
+        from adafruit_bno08x.i2c import BNO08X_I2C
+    except ImportError:
+        print("Compass library not installed; running without a compass")
+        return
+    while True:
+        try:
+            i2c = busio.I2C(board.SCL, board.SDA, frequency=400000)
+            compass = BNO08X_I2C(i2c)
+            compass.enable_feature(BNO_REPORT_ROTATION_VECTOR)
+            print("Compass connected")
+            while True:
+                yaw = quaternion_to_yaw(*compass.quaternion)
+                try:
+                    accuracy = compass.calibration_status
+                except Exception:
+                    accuracy = None
+                with lock:
+                    state["raw_yaw"] = yaw
+                    state["compass_accuracy"] = accuracy
+                    state["compass_time"] = time.monotonic()
+                    update_heading()
+                time.sleep(0.5)
+        except Exception as e:
+            compass = None
+            print("Compass not responding, retrying in 30 s:", e)
+            time.sleep(30)
 
 
 def main():
@@ -256,6 +362,7 @@ def main():
     button.when_pressed = pressed
     button.when_held = held
     threading.Thread(target=gps_loop, daemon=True).start()
+    threading.Thread(target=compass_loop, daemon=True).start()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     state["wind_time"] = state["gps_time"] = time.monotonic()  # grace period after startup
@@ -296,6 +403,7 @@ table{width:100%;border-collapse:collapse}td{padding:6px;border-bottom:1px solid
 <h2>Wind</h2>
 <div><span class="big" id="wind">--</span> kt, gusts <span class="big" id="gust">--</span> kt
  from <span id="dir">--</span>&deg; (boat relative)</div>
+<div id="truewind"></div>
 <div id="windlim"></div>
 <div class="row">
  <button data-w="10/5" onclick="cmd('wind','10/5')">10/5</button>
@@ -319,6 +427,15 @@ table{width:100%;border-collapse:collapse}td{padding:6px;border-bottom:1px solid
  <button onclick="ask('radius_set','Radius in feet')">Set radius</button>
  <button class="stop" onclick="if(confirm('Turn off the anchor alarm?'))cmd('anchor_stop')">Anchor off</button>
 </div>
+<h2>Compass</h2>
+<div><span class="big" id="hdg">--</span>&deg; heading <span id="acc"></span></div>
+<div class="row" style="margin-top:8px">
+ <button onclick="cmd('compass_gps')">Set from GPS course</button>
+ <button onclick="ask('compass_set','Boat heading in degrees true, from the chartplotter')">Enter heading</button>
+</div><div class="row" style="margin-top:8px">
+ <button onclick="if(confirm('Reverse the compass direction?'))cmd('compass_reverse')">Reverse direction</button>
+ <button onclick="cmd('compass_save')">Save calibration</button>
+</div>
 <h2>Setup and tools</h2>
 <div class="row">
  <button onclick="cmd('test')">Test alarm</button>
@@ -340,6 +457,9 @@ function load(){fetch('/json').then(r=>r.json()).then(d=>{
  document.getElementById('wind').textContent=f0(d.wind_kt);
  document.getElementById('gust').textContent=f0(d.gust_kt);
  document.getElementById('dir').textContent=f0(d.wind_dir);
+ document.getElementById('truewind').textContent=d.true_wind_dir==null?'':'True wind from '+f0(d.true_wind_dir)+'\u00b0';
+ document.getElementById('hdg').textContent=f0(d.heading);
+ document.getElementById('acc').textContent=d.heading==null?'(no compass)':(d.compass_accuracy==null?'':'(accuracy '+['unreliable','low','medium','high'][d.compass_accuracy]+')');
  var key=d.gust+'/'+d.sustained;
  document.getElementById('windlim').textContent=d.wind_on?'Alarm at gusts '+d.gust+' or sustained '+d.sustained+' kt':'Wind alarm off';
  document.querySelectorAll('[data-w]').forEach(e=>e.className=(d.wind_on&&e.dataset.w==key)?'on':'');

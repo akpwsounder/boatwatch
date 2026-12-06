@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-05 | Pi | boatwatch.py 5 | **Compass** (Adafruit BNO085): boat heading and true wind direction, set from GPS course or a typed heading, with reverse and save-calibration buttons. |
 | 2026-12-05 | Pi | boatwatch_link_setup.py 2 | Pi-Silence also quiets any old phone alarms still running, so it's the only Silence button needed. |
 | 2026-12-05 | Pi | boatwatch_link_setup.py 1 | **Pi link** for the phone and tablets (`boatwatch_link_setup.py`): follows the Pi, alarms on the device when the Pi alarms, and alarms if the Pi can't be reached. Silencing on any device silences the Pi. |
 | 2026-12-05 | Pi | boatwatch.py 4 | Status tells silenced alarms apart from ones still sounding. |
