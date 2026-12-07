@@ -13,6 +13,11 @@ the wind sensor's boat-relative direction into a true direction.
 
 Shore alerts (optional): a Meshtastic radio on USB sends alarm messages to a
 second Meshtastic radio you carry ashore. No internet needed.
+
+Battery (optional): a Victron Smart Battery Sense on the battery switch common
+post. The Pi reads its Bluetooth "Instant Readout" broadcast, so no pairing and
+no wiring to the Pi. Needs: pip install victron-ble, plus BATTERY_MAC and
+BATTERY_KEY below (from VictronConnect: Product info > Instant readout details).
 """
 import glob, json, math, os, queue, subprocess, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -37,6 +42,13 @@ MESH_PORT = None           # Meshtastic radio's port; None = find the RAK radio 
 MESH_REPEAT_MIN = 5        # repeat shore alerts this often while an alarm is still sounding
 MESH_STATUS_MIN = 60       # "all OK" message to shore this often; 0 turns it off
 
+# Victron Smart Battery Sense (optional). Leave BATTERY_MAC empty to skip it.
+BATTERY_MAC = ""           # like "C1:23:45:67:89:AB", from VictronConnect
+BATTERY_KEY = ""           # 32-character "Encryption data key", from VictronConnect
+BATTERY_STALE_S = 300      # show "no reading" after this long without a broadcast
+LOW_VOLTS = 0              # low battery alarm below this, like 12.0; 0 = no alarm
+LOW_VOLTS_MIN = 3          # voltage must stay low this many minutes (ignores windlass/cranking dips)
+
 # Saved settings: survive reboots and power cuts
 settings = {"wind_on": True, "gust": 15.0, "sustained": 10.0,
             "anchor": None, "radius": DEFAULT_RADIUS_FT,
@@ -47,6 +59,7 @@ state = {"wind_kt": None, "gust_kt": None, "wind_dir": None, "wind_time": 0.0,
          "track": None, "speed_kt": None,
          "raw_yaw": None, "heading": None, "true_wind_dir": None,
          "compass_accuracy": None, "compass_time": 0.0,
+         "volts": None, "batt_temp_c": None, "batt_time": 0.0, "batt_low_since": None,
          "alarms": [], "sounding": False}
 silenced = set()
 lock = threading.Lock()
@@ -108,6 +121,10 @@ def update_heading():
         state["true_wind_dir"] = None
 
 
+def battery_fresh(now):
+    return state["volts"] is not None and now - state["batt_time"] < BATTERY_STALE_S
+
+
 def check_alarms(now):
     """Return a list of (kind, message) for everything that should alarm."""
     s, out = state, []
@@ -121,6 +138,13 @@ def check_alarms(now):
             out.append(("nogps", "No GPS fix"))
         elif s["distance_ft"] is not None and s["distance_ft"] > settings["radius"]:
             out.append(("drag", "Anchor drag: %.0f ft from anchor" % s["distance_ft"]))
+    if LOW_VOLTS and battery_fresh(now) and s["volts"] < LOW_VOLTS:
+        if s["batt_low_since"] is None:
+            s["batt_low_since"] = now
+        elif now - s["batt_low_since"] >= LOW_VOLTS_MIN * 60:
+            out.append(("battery", "Battery low: %.2f V" % s["volts"]))
+    else:
+        s["batt_low_since"] = None
     return out
 
 
@@ -215,7 +239,7 @@ def compass_command(action, value):
             true_heading = float(value) % 360
         settings["compass_offset"] = 0.0
         settings["compass_offset"] = (true_heading - compass_heading(state["raw_yaw"])) % 360
-        msg = "Heading set to %.0f\u00b0" % true_heading
+        msg = "Heading set to %.0f°" % true_heading
     save_settings()
     update_heading()
     return msg
@@ -261,6 +285,56 @@ def mesh_loop():
             time.sleep(60)
 
 
+def battery_loop():
+    """Listen for the Smart Battery Sense's Bluetooth broadcast, if one is set up."""
+    if not BATTERY_MAC or not BATTERY_KEY:
+        return
+    try:
+        import asyncio
+        from bleak import BleakScanner
+        from victron_ble.devices import detect_device_type
+    except ImportError:
+        print("victron-ble not installed; running without the battery sensor")
+        return
+    mac = BATTERY_MAC.strip().upper()
+    parser = None
+
+    def heard(device, adv):
+        nonlocal parser
+        if device.address.upper() != mac:
+            return
+        data = adv.manufacturer_data.get(0x02E1)  # Victron's Bluetooth company id
+        if not data or not data.startswith(b"\x10"):  # 0x10 = Instant Readout data
+            return
+        try:
+            if parser is None:
+                parser = detect_device_type(data)(BATTERY_KEY.strip())
+            reading = parser.parse(data)
+            volts = reading.get_voltage()
+            temp = reading.get_temperature()
+        except Exception as e:  # usually a wrong key
+            print("Battery sensor data not readable (check BATTERY_KEY):", e)
+            return
+        if volts is None:
+            return
+        with lock:
+            state["volts"] = volts
+            state["batt_temp_c"] = temp
+            state["batt_time"] = time.monotonic()
+
+    async def listen():
+        async with BleakScanner(detection_callback=heard):
+            while True:
+                await asyncio.sleep(3600)
+
+    while True:
+        try:
+            asyncio.run(listen())
+        except Exception as e:
+            print("Bluetooth problem, retrying in 30 s:", e)
+            time.sleep(30)
+
+
 def status_line():
     """Short status for the hourly shore message. Called with the lock held."""
     s = state
@@ -269,6 +343,8 @@ def status_line():
         parts.append("wind %.0f g%.0f kt" % (s["wind_kt"], s["gust_kt"]))
     if settings["anchor"] and s["distance_ft"] is not None:
         parts.append("anchor %.0f/%.0f ft" % (s["distance_ft"], settings["radius"]))
+    if battery_fresh(time.monotonic()):
+        parts.append("batt %.1f V" % s["volts"])
     return ". ".join(parts)
 
 
@@ -283,13 +359,21 @@ def system_check():
     with lock:
         wind_age, gps_age = now - state["wind_time"], now - state["gps_time"]
         compass_age, accuracy = now - state["compass_time"], state["compass_accuracy"]
+        batt_age, batt_seen = now - state["batt_time"], state["batt_time"] > 0
     accuracy_words = {0: "unreliable", 1: "low", 2: "medium", 3: "high"}
+    if not BATTERY_MAC:
+        batt_words = "not set up (optional)"
+    elif not batt_seen:
+        batt_words = "nothing heard since start. Switch on? MAC and key right?"
+    else:
+        batt_words = "last reading %.0f s ago" % batt_age
     return [
         ["Weather station", wind_age < WIND_STALE_S, "last report %.0f s ago" % wind_age],
         ["GPS", gps_age < GPS_STALE_S, "last fix %.0f s ago" % gps_age if state["gps_time"] else "no fix since start"],
         ["Compass", compass_age < 10,
          ("reading, accuracy %s" % accuracy_words.get(accuracy, "unknown")) if state["compass_time"]
          else "not detected (optional)"],
+        ["Battery sensor", batt_seen and batt_age < BATTERY_STALE_S, batt_words],
         ["Shore radio", mesh is not None, "connected" if mesh is not None else "not connected (optional)"],
         ["Power", run(["vcgencmd", "get_throttled"]) == "throttled=0x0", run(["vcgencmd", "get_throttled"])],
         ["Temperature", True, run(["vcgencmd", "measure_temp"])],
@@ -299,13 +383,18 @@ def system_check():
 
 def status():
     with lock:
+        now = time.monotonic()
         d = dict(settings)
         d.update(state)
         d["alarms"] = [m for _, m in state["alarms"]]
         d["active"] = [m for k, m in state["alarms"] if k not in silenced]  # not yet silenced
         d["sounding"] = bool(d["active"])
         d["silenced"] = bool(state["alarms"]) and not d["sounding"]
-        d["wind_age"] = round(time.monotonic() - state["wind_time"])
+        d["wind_age"] = round(now - state["wind_time"])
+        d["batt_setup"] = bool(BATTERY_MAC)
+        d["batt_fresh"] = battery_fresh(now)
+        d["batt_age"] = round(now - state["batt_time"]) if state["batt_time"] else None
+        d["low_volts"] = LOW_VOLTS
     return d
 
 
@@ -429,6 +518,7 @@ def main():
     threading.Thread(target=gps_loop, daemon=True).start()
     threading.Thread(target=compass_loop, daemon=True).start()
     threading.Thread(target=mesh_loop, daemon=True).start()
+    threading.Thread(target=battery_loop, daemon=True).start()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     state["wind_time"] = state["gps_time"] = time.monotonic()  # grace period after startup
@@ -474,6 +564,7 @@ h2{font-size:15px;color:#9ab;margin:18px 0 6px;text-transform:uppercase;letter-s
 #banner{padding:14px;border-radius:10px;font-size:22px;font-weight:bold;text-align:center;background:#1b5e20}
 #banner.alarm{background:#b71c1c}#banner.quiet{background:#e65100}
 .big{font-size:30px;font-weight:bold}.row{display:flex;gap:8px;flex-wrap:wrap}
+.dim{color:#9ab;font-size:15px}.low{color:#ff8a65}
 button{flex:1;min-width:64px;padding:14px 6px;font-size:17px;border:0;border-radius:10px;background:#333;color:#eee}
 button.on{background:#1565c0;font-weight:bold}button.stop{background:#4a2020}
 #silence{width:100%;margin-top:10px;padding:20px;font-size:24px;background:#c62828;font-weight:bold}
@@ -510,6 +601,11 @@ table{width:100%;border-collapse:collapse}td{padding:6px;border-bottom:1px solid
  <button onclick="ask('radius_set','Radius in feet')">Set radius</button>
  <button class="stop" onclick="if(confirm('Turn off the anchor alarm?'))cmd('anchor_stop')">Anchor off</button>
 </div>
+<div id="battbox" style="display:none">
+<h2>Battery</h2>
+<div><span class="big" id="volts">--</span> V <span class="dim">at the battery switch</span></div>
+<div class="dim" id="battinfo"></div>
+</div>
 <h2>Compass</h2>
 <div><span class="big" id="hdg">--</span>&deg; heading <span id="acc"></span></div>
 <div class="row" style="margin-top:8px">
@@ -535,6 +631,20 @@ function ask(a,q){var v=prompt(q);if(v)cmd(a,v)}
 function f0(x){return x==null?'--':Math.round(x)}
 function check(){fetch('/check').then(r=>r.json()).then(rows=>{document.getElementById('check').innerHTML=
  rows.map(r=>'<tr><td>'+(r[1]?'&#x2705;':'&#x274C;')+' '+r[0]+'</td><td>'+r[2]+'</td></tr>').join('')})}
+function battery(d){
+ document.getElementById('battbox').style.display=d.batt_setup?'':'none';
+ if(!d.batt_setup)return;
+ var v=document.getElementById('volts'),info=document.getElementById('battinfo');
+ if(d.batt_fresh){
+  v.textContent=d.volts.toFixed(2);
+  v.className='big'+(d.low_volts&&d.volts<d.low_volts?' low':'');
+  info.textContent='Sensor '+Math.round(d.batt_temp_c*9/5+32)+'\\u00b0F, updated '+d.batt_age+' s ago'+
+   (d.low_volts?'. Alarm below '+d.low_volts+' V':'');
+ }else{
+  v.textContent='--';v.className='big';
+  info.textContent=d.batt_age==null?'No reading yet. Is the battery switch on?':
+   'No reading for '+Math.round(d.batt_age/60)+' min. Battery switch off?';
+ }}
 function load(){fetch('/json').then(r=>r.json()).then(d=>{
  var b=document.getElementById('banner');
  b.textContent=d.alarms.length?d.alarms.join(' | ')+(d.silenced?' (silenced)':''):'All clear';
@@ -542,9 +652,10 @@ function load(){fetch('/json').then(r=>r.json()).then(d=>{
  document.getElementById('wind').textContent=f0(d.wind_kt);
  document.getElementById('gust').textContent=f0(d.gust_kt);
  document.getElementById('dir').textContent=f0(d.wind_dir);
- document.getElementById('truewind').textContent=d.true_wind_dir==null?'':'True wind from '+f0(d.true_wind_dir)+'\u00b0';
+ document.getElementById('truewind').textContent=d.true_wind_dir==null?'':'True wind from '+f0(d.true_wind_dir)+'\\u00b0';
  document.getElementById('hdg').textContent=f0(d.heading);
  document.getElementById('acc').textContent=d.heading==null?'(no compass)':(d.compass_accuracy==null?'':'(accuracy '+['unreliable','low','medium','high'][d.compass_accuracy]+')');
+ battery(d);
  var key=d.gust+'/'+d.sustained;
  document.getElementById('windlim').textContent=d.wind_on?'Alarm at gusts '+d.gust+' or sustained '+d.sustained+' kt':'Wind alarm off';
  document.querySelectorAll('[data-w]').forEach(e=>e.className=(d.wind_on&&e.dataset.w==key)?'on':'');
