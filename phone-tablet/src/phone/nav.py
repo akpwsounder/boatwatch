@@ -11,6 +11,9 @@ GPS_HEADING_SOG = 5.0   # knots; faster than this, use GPS course as heading ins
 SMOOTH_SEC = 60         # average true wind over this many seconds when moving
 TURN_DEG = 15           # course change between GPS fixes that counts as turning
 TURN_HOLD = 20          # seconds to hold the last value after a turn
+HOUSE_FILE = os.path.expanduser("~/.house_wifi")   # house Wi-Fi name, set from the dashboard
+HOUSE_HEADING = 90.0    # on the house Wi-Fi the bow is taken as pointing due east, compass ignored
+HOUSE_CHECK_SEC = 60    # how often to check which Wi-Fi the phone is on
 
 def _run(cmd, timeout):
     try:
@@ -40,6 +43,36 @@ def magnetic_heading():
     top = (math.degrees(math.atan2(r01, r11)) + 360) % 360
     tilt = math.degrees(math.acos(max(-1.0, min(1.0, abs(r22)))))
     return top, tilt
+
+def wifi_ssid():
+    """Name of the Wi-Fi network the phone is connected to, or None (hotspot, no Wi-Fi)."""
+    try:
+        d = json.loads(_run(["termux-wifi-connectioninfo"], 15))
+    except ValueError:
+        return None
+    ssid = (d.get("ssid") or "").strip().strip('"')
+    if d.get("supplicant_state") != "COMPLETED" or not ssid or ssid == "<unknown ssid>":
+        return None
+    return ssid
+
+def read_house():
+    try:
+        return open(HOUSE_FILE).read().strip() or None
+    except OSError:
+        return None
+
+def save_house(ssid):
+    if ssid:
+        open(HOUSE_FILE, "w").write(ssid)
+    elif os.path.exists(HOUSE_FILE):
+        os.remove(HOUSE_FILE)
+
+def at_house():
+    h = read_house()
+    if not h:
+        return False
+    s = wifi_ssid()
+    return bool(s) and s.lower() == h.lower()
 
 def read_offset():
     try:
@@ -143,6 +176,7 @@ class Nav:
         self.last = None
         self.prev_cog = None
         self.turn_until = 0
+        self.house = False       # on the house Wi-Fi: fixed heading, compass ignored
 
     def start(self):
         threading.Thread(target=self._loop, daemon=True).start()
@@ -150,7 +184,18 @@ class Nav:
 
     def _loop(self):
         threading.Thread(target=self._gps_loop, daemon=True).start()
+        next_house = 0
         while True:                     # compass every 5 seconds, never waits on GPS
+            if time.time() >= next_house:
+                was, self.house = self.house, at_house()
+                next_house = time.time() + HOUSE_CHECK_SEC
+                if self.house != was:
+                    print("House Wi-Fi: bow fixed at %d°, compass ignored" % HOUSE_HEADING if self.house
+                          else "Off the house Wi-Fi: using the compass", flush=True)
+            if self.house:
+                self.heading, self.htime = HOUSE_HEADING, time.time()
+                time.sleep(5)
+                continue
             h = magnetic_heading()
             if h and h[1] <= MAX_TILT:
                 off, self.calibrated = read_offset()
@@ -180,7 +225,10 @@ class Nav:
         g = self.gps
         if g and g.get("speed_kt") is not None and g["speed_kt"] >= MIN_SOG and g.get("bearing") is not None:
             sog, cog = g["speed_kt"], g["bearing"]
-        if sog >= GPS_HEADING_SOG:
+        if self.house:                                # at the house: fixed bow, not moving
+            sog, cog = 0.0, 0.0
+            hdg, src, cal = HOUSE_HEADING, "house", True
+        elif sog >= GPS_HEADING_SOG:
             hdg, src, cal = cog, "gps", True          # at speed the boat goes where it points
         elif self.heading is not None and now - self.htime <= 60:
             hdg, src, cal = self.heading, "compass", self.calibrated

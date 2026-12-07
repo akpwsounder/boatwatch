@@ -84,7 +84,7 @@ def handle(fields):
                  boatlog.num(tw and tw["heading"], 0), boatlog.num(tw and tw["dir"], 0),
                  boatlog.num(tw and tw["speed"]), boatlog.num(tw and tw["gust"]),
                  boatlog.num(tw and tw["sog"]), boatlog.num(tw and tw["cog"], 0),
-                 "" if not tw else (2 if tw.get("src") == "gps" else 1),
+                 "" if not tw else {"gps": 2, "house": 3}.get(tw.get("src"), 1),
                  fields.get("baromabsin", ""), fields.get("tempinf", ""),
                  fields.get("humidityin", ""), fields.get("rainratein", "")])
     title = "Wind %s G%s kt" % (fmt(w), fmt(g))
@@ -94,6 +94,8 @@ def handle(fields):
     if tw and tw["sog"]:
         extra = " True %s G%s kt at %.1f kt SOG%s." % (fmt(tw["speed"]), fmt(tw["gust"]), tw["sog"],
                                                         ", turning" if tw.get("turning") else "")
+    if tw and tw.get("src") == "house":
+        extra += " House Wi-Fi, bow fixed at %d°." % nav.HOUSE_HEADING
     if tw and not tw["calibrated"]:
         extra += " Compass not calibrated."
     print(time.strftime("%H:%M:%S"), "wind", fmt(w), "kt, gust", fmt(g), "kt",

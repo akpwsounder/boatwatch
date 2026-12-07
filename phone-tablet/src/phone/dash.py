@@ -64,7 +64,8 @@ def status():
             "limits": readf(".wind_limits") if running("wind.py") else None,
             "radius": readf(".anchor_radius") if running("anchor.py") else None,
             "anchor_pos": anchor_pos() if running("anchor.py") else None,
-            "compass": dict(zip(("offset", "calibrated"), nav.read_offset()))}
+            "compass": dict(zip(("offset", "calibrated"), nav.read_offset())),
+            "house": nav.read_house()}
 
 def anchor_pos():
     """Anchor position of the running anchor alarm, from ~/.anchor_pos or the anchor log."""
@@ -158,6 +159,16 @@ def control2(f):
         for b in ("Wind-Stop", "Anchor-Stop"):
             sh(["bash", os.path.join(H, ".shortcuts", b)], 60)
         return "Wind and anchor alarms stopped"
+    if a == "house_set":
+        s = nav.wifi_ssid()
+        if not s:
+            return ("Could not read the Wi-Fi name. Connect the phone to the house Wi-Fi, "
+                    "and check Termux:API has location allowed and location is on.")
+        nav.save_house(s)
+        return "House Wi-Fi set to %s. On it, the bow is taken as %d° and the compass is ignored (within a minute)." % (s, nav.HOUSE_HEADING)
+    if a == "house_clear":
+        nav.save_house(None)
+        return "House Wi-Fi cleared. The compass is always used."
     if a in ("compass_true", "compass_gps"):
         hs = []
         for i in range(4):
@@ -231,9 +242,12 @@ def check():
     add("GPS", "ok" if g else "fail",
         "Fix, accuracy +/- %d ft" % (g["acc"] * 3.28) if g else
         "No fix. Allow Termux:API location 'all the time' with precise on, and move near a window.")
+    house = nav.read_house()
     h = nav.magnetic_heading()
     off, cal = nav.read_offset()
-    if not h:
+    if house and nav.at_house():
+        add("Compass", "info", "On the house Wi-Fi (%s): bow fixed at %d°, compass ignored" % (house, nav.HOUSE_HEADING))
+    elif not h:
         add("Compass", "fail", "Not reading")
     elif h[1] > nav.MAX_TILT:
         add("Compass", "warn", "Phone tilted %d°. Lay it flat, top toward the bow." % h[1])
@@ -379,6 +393,8 @@ svg text{fill:var(--mute);font-size:11px}
   <div class="row"><button id="bFix">Fix-IP</button><button id="bBak">Backup</button><button id="bTest">Test alarm</button><button class="stop" id="bStopAll">Stop everything</button></div>
   <h2>Calibrate compass <span id="curCal"></span></h2>
   <div class="row"><input id="cTrue" inputmode="decimal" placeholder="bow °T"><button id="bCalT">Calibrate</button><button id="bCalG">Use GPS course</button></div>
+  <h2>House Wi-Fi <span id="curHouse"></span></h2>
+  <div class="row"><button id="bHouse">Use current Wi-Fi</button><button id="bHouseX">Clear</button></div>
   <h2>System check</h2>
   <div class="row"><button id="bChk">Run system check</button></div>
   <div id="chk"></div>
@@ -431,7 +447,7 @@ function nearest(a, t, maxGap) {
 // The sensor's north points at the bow, so wind_dir is relative to the boat.
 // At anchor the bow points roughly at the anchor, so heading = bearing from boat to anchor.
 // Compass-based true direction (logged by the wind alarm) when available, otherwise the anchor estimate.
-function trueSrc(w) { return w && w[4] != null ? (w[8] === 2 ? 'GPS course' : 'compass') : 'est.'; }
+function trueSrc(w) { return w && w[4] != null ? (w[8] === 2 ? 'GPS course' : w[8] === 3 ? 'house 90°' : 'compass') : 'est.'; }
 function trueDir(w) {
   if (w && w[4] != null) return w[4];
   if (!w || w[3] == null) return null;
@@ -648,6 +664,8 @@ $('bTest').onclick = () => busy('Playing test alarm...', {action: 'test_alarm'})
 $('bStopAll').onclick = () => { if (confirm('Stop the wind and anchor alarms?')) busy('Stopping...', {action: 'stop_all'}); };
 $('bCalT').onclick = () => { const h = parseFloat($('cTrue').value); if (h >= 0 && h <= 360) busy('Reading compass, keep the phone still...', {action: 'compass_true', h}); else msg("Enter the bow's true heading, 0 to 360"); };
 $('bCalG').onclick = () => busy('Reading compass and GPS, up to a minute...', {action: 'compass_gps'});
+$('bHouse').onclick = () => busy('Reading the Wi-Fi name...', {action: 'house_set'});
+$('bHouseX').onclick = () => busy('Clearing...', {action: 'house_clear'});
 const DOT = {ok: '#3fb950', warn: '#f2c230', fail: '#ff6b5a', info: '#93a3b5'};
 $('bChk').onclick = async () => {
   $('chk').textContent = 'Checking, up to 30 seconds...';
@@ -715,6 +733,7 @@ async function stat() {
     document.querySelector('#windBtns [data-mon]').classList.toggle('on', st.limits === 'monitor');
     weatherTiles(st.weather);
     anchorInfo(st);
+    $('curHouse').textContent = st.house ? '(' + st.house + ', bow 90°)' : '(not set)';
     if (st.compass) $('curCal').textContent = st.compass.calibrated ? '(offset ' + (st.compass.offset >= 0 ? '+' : '') + Math.round(st.compass.offset) + '°)' : '(not calibrated)';
   } catch (e) {}
 }
@@ -774,6 +793,7 @@ html{scroll-padding-top:10px}
 <li>Underway, GPS speed and course turn the apparent wind into true wind speed (shown when moving 0.7 kt or more).</li>
 <li>Above 5 kt, the boat's GPS course replaces the compass as heading. True wind is averaged over 60 seconds while moving and held during turns, so allow about a minute after a course change.</li>
 <li>Alarms always use the measured wind, which is what the boat feels.</li>
+<li><b>At the house:</b> in Setup and tools, tap <b>Use current Wi-Fi</b> under House Wi-Fi while the phone is on the house network. Whenever the phone is on that Wi-Fi, the bow is taken as pointing 90° (due east) and the compass is ignored. Shown as "house 90°". Back on the hotspot, the compass takes over within a minute.</li>
 <li>Expect 10 to 20° error in the aluminum hull. Without a compass reading, the dashboard falls back to the anchor estimate, marked "est."</li>
 </ul></section>
 
