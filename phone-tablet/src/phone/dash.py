@@ -753,7 +753,6 @@ html{scroll-padding-top:10px}
 <li><b>Pressure rising 4 mb or more in 3 hours</b>: a front has often just passed. Expect gusty wind and a wind shift.</li>
 <li><b>Fog</b>: when air temperature gets within 4°F of the dew point and is closing, in wind under 10 kt. Within 2°F with humidity 97% or more: fog or drizzle likely. Humidity sensors are slow near 100%, so treat it as a hint.</li>
 <li><b>Freezing spray</b>: air 28°F or colder with sustained wind of 17 kt or more. Also spoken once.</li>
-<li><b>Cabin</b>: console temperature 35°F or below. The console sits in the cabin, so this warns of freezing water lines.</li>
 <li>The pressure trend needs 3 hours of readings, from the wind alarm or Monitor. Each advisory sounds at most once an hour. Change the levels at the top of <code>weather.py</code>.</li>
 </ul></section>
 

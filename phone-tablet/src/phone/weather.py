@@ -12,7 +12,7 @@ FOG_LIKELY_SPREAD_F = 2.0  # spread at or below this with humidity 97%+: fog or 
 FOG_MAX_WIND_KT = 10.0     # fog advisories only in lighter wind than this
 SPRAY_TEMP_F = 28.0        # freezing spray possible at or below this air temperature...
 SPRAY_WIND_KT = 17.0       # ...with sustained wind at or above this
-CABIN_LOW_F = 35.0         # console (cabin) temperature at or below this
+CABIN_LOW_F = None         # cabin (console) temperature warning, like 35.0; None = off
 
 MB_PER_INHG = 33.8639
 COLS = ["wind_kt", "baro_inhg", "temp_f", "humidity", "temp_in_f", "humidity_in", "rain_rate_in"]
