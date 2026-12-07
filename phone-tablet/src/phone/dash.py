@@ -63,7 +63,19 @@ def status():
             "weather": weather.read() if running("wind.py") else None,
             "limits": readf(".wind_limits") if running("wind.py") else None,
             "radius": readf(".anchor_radius") if running("anchor.py") else None,
+            "anchor_pos": anchor_pos() if running("anchor.py") else None,
             "compass": dict(zip(("offset", "calibrated"), nav.read_offset()))}
+
+def anchor_pos():
+    """Anchor position of the running anchor alarm, from ~/.anchor_pos or the anchor log."""
+    try:
+        lat, lon = [float(x) for x in readf(".anchor_pos").split()]
+    except Exception:
+        rows = read_rows("anchor", ["anchor_lat", "anchor_lon"], newest_only=True)
+        if not rows or rows[-1][1] is None or rows[-1][2] is None:
+            return None
+        lat, lon = rows[-1][1], rows[-1][2]
+    return {"lat": lat, "lon": lon, "text": nav.ddm(lat, "N", "S") + "   " + nav.ddm(lon, "E", "W")}
 
 def ensure_watchdog():
     if not running("watchdog.py"):
@@ -330,6 +342,10 @@ svg text{fill:var(--mute);font-size:11px}
 .ctl input{width:84px;min-height:44px;border-radius:8px;border:1px solid var(--grid);background:#0b1118;color:var(--ink);font:inherit;font-size:16px;padding:0 10px}
 .banner{background:#5a1a14;border:1px solid var(--alarm);color:#fff;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-weight:600}
 #ctlMsg{font-size:13px;color:var(--mute);min-height:1.4em}
+.ainfo{background:#0f1620;border-radius:8px;padding:10px 12px;margin:4px 0 10px}
+.ast{font-weight:600}.ast.on{color:#3fb950}.ast.off{color:var(--mute)}.ast.snd{color:var(--alarm)}
+.apos{font-size:clamp(17px,4.6vw,21px);font-family:ui-monospace,Menlo,monospace;margin-top:4px}
+.adist{color:var(--mute);font-size:13px;margin-top:2px}
 .wxban{background:#4a3a0a;border:1px solid var(--hov);color:#fff;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-weight:600}
 .wxgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:0 0 12px}
 .wxgrid div{background:#0f1620;border-radius:8px;padding:8px 10px}
@@ -351,6 +367,8 @@ svg text{fill:var(--mute);font-size:11px}
  <h2 style="margin-top:12px">Wind alarm <span id="curLim"></span></h2>
  <div class="row" id="windBtns"></div>
  <div class="row"><input id="ig" inputmode="decimal" placeholder="gust"><input id="is" inputmode="decimal" placeholder="sustained"><button id="bWind">Set</button></div>
+ <h2>Anchor alarm</h2>
+ <div id="anchorInfo" class="ainfo"></div>
  <h2>Set anchor</h2>
  <div class="row"><input id="aRad" inputmode="decimal" placeholder="radius ft"><button id="bHere">Anchor here</button></div>
  <div class="row"><input id="aPos" style="width:230px" placeholder="60 40.195 N 148 2.935 W"><button id="bPos">Anchor at position</button></div>
@@ -648,6 +666,17 @@ $('bChk').onclick = async () => {
     }
   } catch (e) { $('chk').textContent = 'Could not run the check'; }
 };
+function anchorInfo(st) {
+  const el = $('anchorInfo'), div = (cls, txt) => { const e = document.createElement('div'); e.className = cls; e.textContent = txt; el.append(e); };
+  el.innerHTML = '';
+  if (st.radius == null) { div('ast off', '● Anchor alarm OFF'); return; }
+  const snd = st.alarms && st.alarms.Anchor;
+  if (snd) div('ast snd', '● ANCHOR ALARM SOUNDING: ' + snd);
+  else div('ast on', '● Anchor alarm ON, radius ' + Math.round(parseFloat(st.radius)) + ' ft');
+  div('apos', st.anchor_pos ? st.anchor_pos.text : 'Anchor position: waiting for GPS');
+  const la = D.anchor[D.anchor.length - 1];
+  if (la && la[4] != null) div('adist', 'Boat ' + r0(la[4]) + ' ft from the anchor, updated ' + hm(la[0]));
+}
 function weatherTiles(wx) {
   const adv = wx ? wx.advisories : [];
   $('wxBanner').hidden = !adv.length;
@@ -685,6 +714,7 @@ async function stat() {
     document.querySelectorAll('#windBtns [data-g]').forEach(b => b.classList.toggle('on', st.limits === b.dataset.g + ' ' + b.dataset.s));
     document.querySelector('#windBtns [data-mon]').classList.toggle('on', st.limits === 'monitor');
     weatherTiles(st.weather);
+    anchorInfo(st);
     if (st.compass) $('curCal').textContent = st.compass.calibrated ? '(offset ' + (st.compass.offset >= 0 ? '+' : '') + Math.round(st.compass.offset) + '°)' : '(not calibrated)';
   } catch (e) {}
 }

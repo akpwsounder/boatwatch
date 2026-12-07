@@ -149,6 +149,7 @@ print("Anchor at %s %s. Radius %d ft."
       % (ddm(lat, "N", "S"), ddm(lon, "E", "W"), radius_ft), flush=True)
 
 open(RADIUS_FILE, "w").write(str(radius_ft))
+open(os.path.expanduser("~/.anchor_pos"), "w").write("%.7f %.7f" % (lat, lon))   # for the dashboard
 boatstatus.session_volume(VOLUME)
 outside = 0
 last_good = time.time()
