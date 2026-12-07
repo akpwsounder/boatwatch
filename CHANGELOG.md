@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-07 | Phone and tablet | 2026-12-07c (rebuild) | Same version number, rebuilt with **Fix-IP for the home Wi-Fi**: uses the hotspot address when the hotspot is on, otherwise the phone's Wi-Fi address. Fix-IP was the only change. |
 | 2026-12-07 | Phone and tablet | 2026-12-07c | **Anchor alarm box** at the top of the anchor section: ON (radius, coordinates in chartplotter format, distance and time), SOUNDING (with the reason) or OFF. |
 | 2026-12-07 | Phone and tablet | 2026-12-07b | **Cabin temperature warning turned off.** The cabin tile still shows the temperature but never turns yellow or notifies. |
 | 2026-12-07 | Phone and tablet | 2026-12-07 | **Weather section:** pressure with its 3-hour trend, air temperature and dew point, humidity, rain, and cabin temperature and humidity. 12-hour pressure and air/dew point charts. Weather advisory banner and notifications for fast pressure falls, freezing spray, fast rises, fog and a cold cabin. System check gained a "Pressure and humidity" line. |

@@ -1,8 +1,10 @@
 import socket, subprocess, re, sys, os
 import concurrent.futures as cf
 
-# Points the Ecowitt console's Customized upload at this phone's current hotspot IP,
-# using Ecowitt's local TCP API (port 45000). Reads the settings first and only writes
+# Points the Ecowitt console's Customized upload at this phone's current IP,
+# using Ecowitt's local TCP API (port 45000). Uses the hotspot address when the
+# hotspot is on (boat), otherwise the phone's regular Wi-Fi address (home network).
+# Works with a hotspot named like the home network: same steps in both places. Reads the settings first and only writes
 # if they parse exactly, so an unexpected format changes nothing.
 API_PORT = 45000
 MY_PORT = 8080
@@ -27,11 +29,14 @@ def run_out(cmd):
     except Exception:
         return ""
 
-def hotspot_ip():
-    # Ask the kernel directly for the hotspot interface's address (no extra packages needed).
+HOTSPOT_IFACES = ("swlan0", "ap0", "wlan1", "softap0")
+WIFI_IFACES = ("wlan0",)
+
+def iface_ip(names):
+    # Ask the kernel directly for an interface's address (no extra packages needed).
     import fcntl, struct
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    for name in ("swlan0", "ap0", "wlan1", "softap0"):
+    for name in names:
         try:
             res = fcntl.ioctl(s.fileno(), 0x8915, struct.pack("256s", name.encode()))
             return socket.inet_ntoa(res[20:24])
@@ -39,10 +44,20 @@ def hotspot_ip():
             pass
     out = run_out(["ip", "-4", "addr"])
     for line in out.splitlines():
-        m = re.search(r"inet (\d+\.\d+\.\d+\.\d+)/\d+.*\b(swlan0|ap0|wlan1)\b", line)
+        m = re.search(r"inet (\d+\.\d+\.\d+\.\d+)/\d+.*\b(%s)\b" % "|".join(names), line)
         if m:
             return m.group(1)
     return None
+
+def my_ip():
+    # Hotspot first (boat). If it is off, the phone's own Wi-Fi (home network).
+    ip = iface_ip(HOTSPOT_IFACES)
+    if ip:
+        return ip, "hotspot"
+    ip = iface_ip(WIFI_IFACES)
+    if ip:
+        return ip, "Wi-Fi"
+    return None, None
 
 def has_api(ip):
     try:
@@ -128,12 +143,13 @@ def build_paths(eco, wu):
     e, w = eco.encode(), wu.encode()
     return bytes([len(e)]) + e + bytes([len(w)]) + w
 
-me = hotspot_ip()
+me, net = my_ip()
 if not me:
-    fail("hotspot is off, turn it on and try again")
+    fail("no network. On the boat turn the hotspot on, at home join the home Wi-Fi, then try again")
+print("Phone is on the %s at %s (tablets find it on their own)" % (net, me), flush=True)
 console = find_console(me)
 if not console:
-    fail("console not found on the hotspot (is it powered and connected?)")
+    fail("console not found on the %s at %s (is it powered and connected?)" % (net, me))
 open(SAVED, "w").write(console)
 
 try:
@@ -157,8 +173,8 @@ check = parse_cust(call(console, 0x2A))
 if check["server"] != me:
     fail("update did not stick, console still sends to " + check["server"])
 if changed:
-    toast("Fix-IP: console updated (%s). Data should arrive within a minute." % ", ".join(changed))
+    toast("Fix-IP (%s): console updated (%s). Data should arrive within a minute." % (net, ", ".join(changed)))
 elif not QUIET:
-    toast("Fix-IP: console already sends to %s:%d, all good" % (me, MY_PORT))
+    toast("Fix-IP (%s): console already sends to %s:%d, all good" % (net, me, MY_PORT))
 else:
     print("Console already sends to %s:%d" % (me, MY_PORT), flush=True)
