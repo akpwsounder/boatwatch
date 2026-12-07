@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-07 | Tools | wind_vs_forecast.py | **Forecast check** (`wind_vs_forecast.py`): compares logged wind with archived NWS marine zone forecasts. Works out open water versus coves from the coastline, finds the marine zone, and reports forecast accuracy and which forecasts went with bad trips (from an optional `trips.csv`). |
 | 2026-12-05 | Pi | boatwatch.py 6 | **Shore alerts** over a Meshtastic radio: alarm messages to a pocket radio ashore, repeated every 5 minutes while sounding, plus all-clear and an hourly OK. Runs fine with no radio. |
 | 2026-12-05 | Pi | boatwatch.py 5 | **Compass** (Adafruit BNO085): boat heading and true wind direction, set from GPS course or a typed heading, with reverse and save-calibration buttons. |
 | 2026-12-05 | Pi | boatwatch_link_setup.py 2 | Pi-Silence also quiets any old phone alarms still running, so it's the only Silence button needed. |
