@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-07 | Phone and tablet | 2026-12-07 | **Weather section:** pressure with its 3-hour trend, air temperature and dew point, humidity, rain, and cabin temperature and humidity. 12-hour pressure and air/dew point charts. Weather advisory banner and notifications for fast pressure falls, freezing spray, fast rises, fog and a cold cabin. System check gained a "Pressure and humidity" line. |
 | 2026-12-07 | Pi | boatwatch.py 7 | **Battery voltage** from a Victron Smart Battery Sense over Bluetooth, shown on the Pi dashboard, with an optional low-voltage alarm. |
 | 2026-12-07 | Tools | wind_vs_forecast.py | **Forecast check** (`wind_vs_forecast.py`): compares logged wind with archived NWS marine zone forecasts. Works out open water versus coves from the coastline, finds the marine zone, and reports forecast accuracy and which forecasts went with bad trips (from an optional `trips.csv`). |
 | 2026-12-05 | Pi | boatwatch.py 6 | **Shore alerts** over a Meshtastic radio: alarm messages to a pocket radio ashore, repeated every 5 minutes while sounding, plus all-clear and an hourly OK. Runs fine with no radio. |

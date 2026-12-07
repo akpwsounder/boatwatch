@@ -1,5 +1,5 @@
 import http.server, urllib.parse, subprocess, threading, time, os, sys
-import boatstatus, boatlog, nav
+import boatstatus, boatlog, nav, weather
 
 MONITOR = len(sys.argv) > 1 and sys.argv[1] == "monitor"   # readings and dashboard only, no alarms
 GUST_KT = 1e9 if MONITOR else (float(sys.argv[1]) if len(sys.argv) > 1 else 15.0)
@@ -77,13 +77,16 @@ def handle(fields):
             state["max_gust"] = g
         mg = state["max_gust"]
     boatlog.log("wind", ["wind_kt", "gust_kt", "wind_dir", "temp_f", "baro_inhg", "humidity",
-                         "heading_true", "true_dir", "true_kt", "true_gust_kt", "sog_kt", "cog", "heading_src"],
+                         "heading_true", "true_dir", "true_kt", "true_gust_kt", "sog_kt", "cog", "heading_src",
+                         "baro_abs_inhg", "temp_in_f", "humidity_in", "rain_rate_in"],
                 [boatlog.num(w), boatlog.num(g), fields.get("winddir", ""), fields.get("tempf", ""),
                  fields.get("baromrelin", ""), fields.get("humidity", ""),
                  boatlog.num(tw and tw["heading"], 0), boatlog.num(tw and tw["dir"], 0),
                  boatlog.num(tw and tw["speed"]), boatlog.num(tw and tw["gust"]),
                  boatlog.num(tw and tw["sog"]), boatlog.num(tw and tw["cog"], 0),
-                 "" if not tw else (2 if tw.get("src") == "gps" else 1)])
+                 "" if not tw else (2 if tw.get("src") == "gps" else 1),
+                 fields.get("baromabsin", ""), fields.get("tempinf", ""),
+                 fields.get("humidityin", ""), fields.get("rainratein", "")])
     title = "Wind %s G%s kt" % (fmt(w), fmt(g))
     if tw:
         title += " " + nav.compass(tw["dir"])
@@ -165,8 +168,53 @@ def alarm_loop():
             alarm_state(None)
             print("Pausing %d minutes" % REPEAT_MIN, flush=True)
 
+
+WX_CHECK_SEC = 60       # how often to check the weather advisories
+WX_REPEAT_MIN = 60      # the same advisory sounds again at most this often
+WX_SPEAK = {            # advisories also spoken once on the alarm channel; the rest only notify
+    "press_fall": "Weather advisory. Pressure falling fast. Strong wind likely.",
+    "press_fall2": "Weather advisory. Pressure falling very fast. Gale possible.",
+    "spray": "Weather advisory. Freezing spray possible.",
+}
+
+def wx_loop():
+    """Pressure, fog, freezing spray and cabin advisories. Heads-ups, not alarms."""
+    sounded, shown = {}, None
+    while True:
+        time.sleep(WX_CHECK_SEC)
+        try:
+            s = weather.analyze(weather.load(4))
+            weather.save(s)
+        except Exception as e:
+            print("weather check failed:", e, flush=True)
+            continue
+        adv = s["advisories"]
+        if not adv:
+            if shown:
+                run("termux-notification-remove", "wxadvisory")
+                shown = None
+            continue
+        text = " ".join(a[2] for a in adv)
+        now = time.time()
+        new = [a for a in adv if now - sounded.get(a[0], 0) > WX_REPEAT_MIN * 60]
+        base = ["termux-notification", "--id", "wxadvisory", "--title", "Weather advisory",
+                "--content", text, "--priority", "high"]
+        if new:
+            for a in new:
+                sounded[a[0]] = now
+            print(time.strftime("%H:%M:%S"), "weather advisory:", text, flush=True)
+            run("termux-notification-remove", "wxadvisory")
+            run(*(base + ["--sound"]))
+            speak = [WX_SPEAK[a[0]] for a in new if a[0] in WX_SPEAK]
+            if speak:
+                run("termux-tts-speak", "-s", "ALARM", speak[0])
+        elif text != shown:
+            run(*(base + ["--alert-once"]))
+        shown = text
+
 boatstatus.session_volume(VOLUME)
 threading.Thread(target=alarm_loop, daemon=True).start()
+threading.Thread(target=wx_loop, daemon=True).start()
 show_status("Wind waiting", "Waiting for station data. %s" % LIMITS)
 print("Listening on port %d. %s" % (PORT, LIMITS), flush=True)
 http.server.ThreadingHTTPServer(("", PORT), Handler).serve_forever()

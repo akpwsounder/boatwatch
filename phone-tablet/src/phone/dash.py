@@ -1,6 +1,6 @@
 import http.server, json, os, glob, csv, time, sys, subprocess, urllib.parse
 sys.path.insert(0, os.path.expanduser("~"))
-import boatlog, nav
+import boatlog, nav, weather
 
 PORT = 8081
 HOURS = 12   # how much history the dashboard shows
@@ -49,10 +49,6 @@ def running(name):
     return subprocess.run(["pgrep", "-f", name], capture_output=True).returncode == 0
 
 def status():
-    # Self-heal: an alarm is running but the watchdog isn't (for example, started by an older version)
-    if (running("anchor.py") or (running("wind.py") and readf(".wind_limits") not in (None, "monitor"))) \
-            and not running("watchdog.py"):
-        ensure_watchdog()
     alarms = {k: readf(f) for k, f in ALARM_FILES.items() if readf(f)}
     lines = []
     for n in ("wind", "anchor"):
@@ -60,7 +56,11 @@ def status():
         if s and running(n + ".py"):
             t, _, c = s.partition("\n")
             lines.append([t, c])
+    guarding = running("anchor.py") or (running("wind.py") and readf(".wind_limits") not in (None, "monitor"))
+    if guarding and not running("watchdog.py"):
+        ensure_watchdog()
     return {"now": int(time.time()), "alarms": alarms, "status": lines,
+            "weather": weather.read() if running("wind.py") else None,
             "limits": readf(".wind_limits") if running("wind.py") else None,
             "radius": readf(".anchor_radius") if running("anchor.py") else None,
             "compass": dict(zip(("offset", "calibrated"), nav.read_offset()))}
@@ -199,6 +199,13 @@ def check():
             age = 1e9
         add("Weather station", "ok" if age < 60 else "fail",
             "Last reading %d s ago" % age if age < 1e8 else "No readings yet. Tap Fix-IP, check the console is powered and on the hotspot.")
+        s = weather.read()
+        if s and s.get("baro_mb") is not None and s.get("humidity") is not None:
+            add("Pressure and humidity", "ok", "%.1f mb, %.0f°F, humidity %.0f%%%s" % (
+                s["baro_mb"], s["temp_f"], s["humidity"],
+                "" if s.get("have_3h") else ". 3-hour pressure trend starts after 3 hours of readings"))
+        elif age < 60:
+            add("Pressure and humidity", "warn", "Not in the station data yet. Checked once a minute, try again shortly.")
     else:
         add("Weather station", "info", "Wind alarm or monitor not running")
     g = nav.read_gps(120)
@@ -281,7 +288,16 @@ def data():
         "now": int(time.time()),
         "wind": read_rows("wind", ["wind_kt", "gust_kt", "wind_dir", "true_dir", "true_kt", "true_gust_kt", "sog_kt", "heading_src"], since=since),
         "anchor": anchor,
+        "wx": wx_rows(),
     }
+
+_wx = {"t": 0, "rows": []}
+
+def wx_rows():
+    """Pressure, air temperature and dew point for the last HOURS, one point every 2 minutes."""
+    if time.time() - _wx["t"] > 60:
+        _wx["rows"], _wx["t"] = weather.chart_rows(HOURS), time.time()
+    return _wx["rows"]
 
 PAGE = r'''<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -314,6 +330,12 @@ svg text{fill:var(--mute);font-size:11px}
 .ctl input{width:84px;min-height:44px;border-radius:8px;border:1px solid var(--grid);background:#0b1118;color:var(--ink);font:inherit;font-size:16px;padding:0 10px}
 .banner{background:#5a1a14;border:1px solid var(--alarm);color:#fff;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-weight:600}
 #ctlMsg{font-size:13px;color:var(--mute);min-height:1.4em}
+.wxban{background:#4a3a0a;border:1px solid var(--hov);color:#fff;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-weight:600}
+.wxgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:0 0 12px}
+.wxgrid div{background:#0f1620;border-radius:8px;padding:8px 10px}
+.wxgrid b{display:block;font-size:22px;font-weight:600;white-space:nowrap}
+.wxgrid span{color:var(--mute);font-size:13px}
+.wxgrid .warn b{color:var(--hov)}
 </style></head><body>
 <header>
  <div class="tile" id="kW"><span>Wind / gust</span><b id="tWind">--</b><span id="tDir">waiting for station</span></div>
@@ -324,6 +346,7 @@ svg text{fill:var(--mute);font-size:11px}
 </header>
 <section class="card ctl">
  <div id="banner" class="banner" hidden></div>
+ <div id="wxBanner" class="wxban" hidden></div>
  <button id="bSil" class="big">Silence all alarms</button>
  <h2 style="margin-top:12px">Wind alarm <span id="curLim"></span></h2>
  <div class="row" id="windBtns"></div>
@@ -354,6 +377,17 @@ svg text{fill:var(--mute);font-size:11px}
   <h2>Wind and gust, kt</h2><div class="ts"><svg class="f" id="tsW"></svg></div>
   <div class="legend" style="margin-top:-4px;margin-bottom:12px"><span><span class="sw" style="background:var(--gust)"></span>gust</span><span><span class="sw" style="background:var(--wind)"></span>sustained</span></div>
   <h2>Distance from anchor, ft</h2><div class="ts"><svg class="f" id="tsD"></svg></div>
+ </section>
+ <section class="card"><h2>Weather</h2>
+  <div class="wxgrid">
+   <div id="kP"><span>Pressure</span><b id="wP">--</b><span id="wPt">waiting for station</span></div>
+   <div id="kT"><span>Air / dew point</span><b id="wT">--</b><span id="wTs"></span></div>
+   <div><span>Humidity</span><b id="wH">--</b><span id="wR"></span></div>
+   <div id="kC"><span>Cabin (console)</span><b id="wC">--</b><span id="wCh"></span></div>
+  </div>
+  <h2>Pressure, mb, last 12 h</h2><div class="ts"><svg class="f" id="tsP"></svg></div>
+  <h2>Air and dew point, °F</h2><div class="ts"><svg class="f" id="tsT"></svg></div>
+  <div class="legend" style="margin-top:-4px"><span><span class="sw" style="background:var(--ink)"></span>air</span><span><span class="sw" style="background:var(--gust)"></span>dew point</span><span>Lines close together: fog likely</span></div>
  </section>
 </main>
 <script>
@@ -433,21 +467,25 @@ function drawPlot() {
   S.plot = {X, Y, xy};
 }
 
-function drawTS(id, series, hline) {
+function drawTS(id, series, hline, auto) {
   const s = $(id), W = s.clientWidth, H = s.clientHeight;
   if (!W) return;
   const L = 36, R = 8, T = 8, B = 20;
-  let t0 = Infinity, t1 = -Infinity, ymax = 1;
+  let t0 = Infinity, t1 = -Infinity, ymax = auto ? -Infinity : 1, ymin = Infinity;
   for (const se of series) for (const r of se.rows) {
     t0 = Math.min(t0, r[0]); t1 = Math.max(t1, r[0]);
-    if (r[se.i] != null) ymax = Math.max(ymax, r[se.i]);
+    if (r[se.i] != null) { ymax = Math.max(ymax, r[se.i]); ymin = Math.min(ymin, r[se.i]); }
   }
   if (!isFinite(t0)) { S[id] = null; s.innerHTML = `<text x="${W/2}" y="${H/2}" text-anchor="middle">No data yet</text>`; return; }
   if (hline) ymax = Math.max(ymax, hline);
-  const ys = niceStep(ymax * 1.1 / 4); ymax = Math.ceil(ymax * 1.1 / ys) * ys;
-  const X = t => L + (t - t0) / ((t1 - t0) || 1) * (W - L - R), Y = v => T + (1 - v / ymax) * (H - T - B);
+  let ys, y0 = 0;
+  if (auto && isFinite(ymin)) {
+    const span = Math.max(ymax - ymin, 4), mid = (ymax + ymin) / 2;
+    ys = niceStep(span * 1.2 / 4); y0 = Math.floor((mid - span * 0.6) / ys) * ys; ymax = Math.ceil((mid + span * 0.6) / ys) * ys;
+  } else { ys = niceStep(ymax * 1.1 / 4); ymax = Math.ceil(ymax * 1.1 / ys) * ys; }
+  const X = t => L + (t - t0) / ((t1 - t0) || 1) * (W - L - R), Y = v => T + (1 - (v - y0) / ((ymax - y0) || 1)) * (H - T - B);
   let h = '';
-  for (let v = 0; v <= ymax + 1e-9; v += ys)
+  for (let v = y0; v <= ymax + 1e-9; v += ys)
     h += `<line x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--grid)"/><text x="${L - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${Math.round(v)}</text>`;
   const span = t1 - t0, n = W < 420 ? 3 : 5;
   for (let j = 0; j <= n; j++) { const t = t0 + span * j / n; h += `<text x="${X(t).toFixed(1)}" y="${H - 4}" text-anchor="${j == 0 ? 'start' : j == n ? 'end' : 'middle'}">${hm(t)}</text>`; }
@@ -481,10 +519,10 @@ function setHover(t) {
     if (a && S.plot) { const p = S.plot.xy(a); ph.innerHTML = `<circle cx="${S.plot.X(p[0])}" cy="${S.plot.Y(p[1])}" r="9" fill="none" stroke="var(--hov)" stroke-width="2.5"/>`; }
     else ph.innerHTML = '';
   }
-  for (const id of ['tsW', 'tsD']) {
+  for (const id of ['tsW', 'tsD', 'tsP', 'tsT']) {
     const st = S[id], g = $(id).querySelector('.hov');
     if (!st || !g) continue;
-    if (t == null) { g.innerHTML = ''; continue; }
+    if (t == null || t < st.t0 - 120 || t > st.t1 + 120) { g.innerHTML = ''; continue; }
     let h = `<line x1="${st.X(t).toFixed(1)}" x2="${st.X(t).toFixed(1)}" y1="0" y2="${$(id).clientHeight - 20}" stroke="var(--hov)" stroke-width="1"/>`;
     for (const se of st.series) {
       const r = nearest(se.rows, t, 120);
@@ -496,7 +534,9 @@ function setHover(t) {
   if (t == null) { ro.textContent = 'Tap or drag on a chart to see any moment of the night.'; return; }
   let txt = hm(t) + '  ';
   if (w) { const td = trueDir(w); txt += `wind ${r0(w[1])} kt, gust ${r0(w[2])} kt` + (td != null ? ` from ${compass(td)} (${trueSrc(w)})` : w[3] != null ? `, ${relText(w[3])}` : '') + '.  '; }
-  if (a) txt += `${r0(a[4])} ft from anchor.`;
+  if (a) txt += `${r0(a[4])} ft from anchor.  `;
+  const p = nearest(D.wx || [], t, 300);
+  if (p) txt += `${p[1].toFixed(1)} mb, air ${r0(p[2])}°F, dew point ${r0(p[3])}°F.`;
   ro.textContent = txt;
 }
 
@@ -535,6 +575,8 @@ function drawAll() {
   drawTS('tsW', [{rows: D.wind, i: 1, c: 'var(--wind)'}, {rows: D.wind, i: 2, c: 'var(--gust)'}]);
   const la = D.anchor[D.anchor.length - 1];
   drawTS('tsD', [{rows: D.anchor, i: 4, c: 'var(--ink)'}], la ? la[7] : null);
+  drawTS('tsP', [{rows: D.wx || [], i: 1, c: 'var(--hov)'}], null, true);
+  drawTS('tsT', [{rows: D.wx || [], i: 2, c: 'var(--ink)'}, {rows: D.wx || [], i: 3, c: 'var(--gust)'}], null, true);
   setHover(hoverT);
 }
 async function load() {
@@ -548,7 +590,7 @@ async function load() {
   }
 }
 const ro = new ResizeObserver(() => drawAll());
-for (const id of ['plot', 'tsW', 'tsD']) ro.observe($(id));
+for (const id of ['plot', 'tsW', 'tsD', 'tsP', 'tsT']) ro.observe($(id));
 load();
 setInterval(load, 5000);
 const LIMS = [[10,5],[15,10],[20,15],[25,20],[30,25]];
@@ -606,6 +648,32 @@ $('bChk').onclick = async () => {
     }
   } catch (e) { $('chk').textContent = 'Could not run the check'; }
 };
+function weatherTiles(wx) {
+  const adv = wx ? wx.advisories : [];
+  $('wxBanner').hidden = !adv.length;
+  $('wxBanner').textContent = adv.map(a => 'WEATHER: ' + a[2]).join('  ·  ');
+  const set = (id, v) => { $(id).textContent = v; };
+  if (!wx || wx.baro_mb == null) {
+    set('wP', '--'); set('wPt', wx ? 'no pressure in station data yet' : 'wind alarm or monitor not running');
+    set('wT', '--'); set('wTs', ''); set('wH', '--'); set('wR', ''); set('wC', '--'); set('wCh', '');
+    return;
+  }
+  const kinds = new Set(adv.map(a => a[1]));
+  set('wP', wx.baro_mb.toFixed(1) + ' mb');
+  const c = wx.change_3h;
+  set('wPt', c == null ? (wx.baro_mb / 33.8639).toFixed(2) + ' inHg. Trend after 3 h of readings'
+    : (c > 0 ? '+' : '') + c.toFixed(1) + ' mb in 3 h, ' +
+      (Math.abs(c) < 1 ? 'steady' : (c < 0 ? 'falling' : 'rising') + (Math.abs(c) >= 4 ? ' fast' : '')));
+  $('kP').classList.toggle('warn', kinds.has('pressure'));
+  set('wT', wx.temp_f == null ? '--' : r0(wx.temp_f) + ' / ' + r0(wx.dew_f) + '°F');
+  set('wTs', wx.spread_f == null ? '' : 'spread ' + wx.spread_f.toFixed(1) + '°F' + (wx.spread_f <= 4 ? ', fog possible' : ''));
+  $('kT').classList.toggle('warn', kinds.has('fog') || kinds.has('spray'));
+  set('wH', wx.humidity == null ? '--' : wx.humidity + '%');
+  set('wR', wx.rain_rate == null ? '' : wx.rain_rate > 0 ? 'raining ' + wx.rain_rate + ' in/h' : 'no rain');
+  set('wC', wx.temp_in_f == null ? '--' : r0(wx.temp_in_f) + '°F');
+  set('wCh', wx.humidity_in == null ? '' : 'humidity ' + wx.humidity_in + '%');
+  $('kC').classList.toggle('warn', kinds.has('cabin'));
+}
 async function stat() {
   try {
     const st = await (await fetch('/status', {cache: 'no-store'})).json();
@@ -616,6 +684,7 @@ async function stat() {
     $('curRad').textContent = st.radius == null ? '(anchor alarm off)' : '(' + Math.round(parseFloat(st.radius)) + ' ft)';
     document.querySelectorAll('#windBtns [data-g]').forEach(b => b.classList.toggle('on', st.limits === b.dataset.g + ' ' + b.dataset.s));
     document.querySelector('#windBtns [data-mon]').classList.toggle('on', st.limits === 'monitor');
+    weatherTiles(st.weather);
     if (st.compass) $('curCal').textContent = st.compass.calibrated ? '(offset ' + (st.compass.offset >= 0 ? '+' : '') + Math.round(st.compass.offset) + '°)' : '(not calibrated)';
   } catch (e) {}
 }
@@ -649,7 +718,7 @@ html{scroll-padding-top:10px}
 </style></head><body><div class="wrap">
 <h1>BoatWatch guide</h1>
 <p class="sub">Wind and anchor alarms, Ecowitt WS3900 and Termux. Works offline. <a href="/" style="color:var(--acc)">Open dashboard</a></p>
-<nav><a href="#night">Nightly setup</a><a href="#tablet">Tablet</a><a href="#compass">Compass</a><a href="#buttons">Buttons</a><a href="#alarm">When it alarms</a><a href="#scope">Scope</a><a href="#fix">Troubleshooting</a><a href="#settings">Settings</a></nav>
+<nav><a href="#night">Nightly setup</a><a href="#tablet">Tablet</a><a href="#compass">Compass</a><a href="#weather">Weather</a><a href="#buttons">Buttons</a><a href="#alarm">When it alarms</a><a href="#scope">Scope</a><a href="#fix">Troubleshooting</a><a href="#settings">Settings</a></nav>
 
 <section id="night"><h2>Nightly setup</h2><ol>
 <li>Console on <b>12V USB power</b> (its Wi-Fi is off on batteries). Phone on the charger, lying <b>flat, top toward the bow</b>.</li>
@@ -676,6 +745,16 @@ html{scroll-padding-top:10px}
 <li>Above 5 kt, the boat's GPS course replaces the compass as heading. True wind is averaged over 60 seconds while moving and held during turns, so allow about a minute after a course change.</li>
 <li>Alarms always use the measured wind, which is what the boat feels.</li>
 <li>Expect 10 to 20° error in the aluminum hull. Without a compass reading, the dashboard falls back to the anchor estimate, marked "est."</li>
+</ul></section>
+
+<section id="weather"><h2>Weather advisories</h2><ul>
+<li>BoatWatch also reads the console's pressure, temperature, humidity and rain. These are <b>heads-ups, not alarms</b>: a yellow banner on the dashboard and a phone notification. Silence doesn't affect them.</li>
+<li><b>Pressure falling 4 mb or more in 3 hours</b>: strong wind likely in the next 6 to 12 hours. <b>6 mb or more</b>: gale or storm possible. Both are also spoken once, at alarm volume, so they can wake you. Time to add scope or plan a move.</li>
+<li><b>Pressure rising 4 mb or more in 3 hours</b>: a front has often just passed. Expect gusty wind and a wind shift.</li>
+<li><b>Fog</b>: when air temperature gets within 4°F of the dew point and is closing, in wind under 10 kt. Within 2°F with humidity 97% or more: fog or drizzle likely. Humidity sensors are slow near 100%, so treat it as a hint.</li>
+<li><b>Freezing spray</b>: air 28°F or colder with sustained wind of 17 kt or more. Also spoken once.</li>
+<li><b>Cabin</b>: console temperature 35°F or below. The console sits in the cabin, so this warns of freezing water lines.</li>
+<li>The pressure trend needs 3 hours of readings, from the wind alarm or Monitor. Each advisory sounds at most once an hour. Change the levels at the top of <code>weather.py</code>.</li>
 </ul></section>
 
 <section id="buttons"><h2>Home screen buttons</h2><p class="m" style="margin:0 0 8px">Only <b>Boat-Watch</b> and <b>Silence-All</b> are needed. The rest are optional shortcuts for things the dashboard also does.</p><table>
@@ -747,7 +826,7 @@ html{scroll-padding-top:10px}
 <li>Termux:API: Location <b>Allow all the time</b>, precise on. Notifications on.</li>
 <li>Device care, Auto optimization: <b>Auto restart off</b>.</li>
 <li>Hotspot timeout: <b>Never</b>.</li>
-<li>Logs: My Files, Internal storage, <b>BoatLog</b>. Scripts live in Termux home: wind.py, anchor.py, dash.py, nav.py, compass_cal.py, boatstatus.py, boatlog.py, radius.py, fixip.py.</li>
+<li>Logs: My Files, Internal storage, <b>BoatLog</b>. Scripts live in Termux home: wind.py, anchor.py, dash.py, nav.py, weather.py, compass_cal.py, boatstatus.py, boatlog.py, radius.py, fixip.py.</li>
 <li>Updating a script: a file opened with Termux lands in <code>~/downloads</code>, sometimes renamed like <code>dash (1).py</code>. Check with <code>ls ~/downloads</code> before copying.</li>
 </ul></section>
 </div></body></html>'''
