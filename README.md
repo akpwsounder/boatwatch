@@ -8,10 +8,10 @@ This is a homemade aid, not a replacement for good anchoring and keeping a watch
 
 | Folder | What it is |
 |---|---|
-| `phone-tablet/` | `bw-phone-setup.py`, the installer for the phone and tablets. This is the file to download. `src/` holds the scripts packed inside it, written out so changes are easy to read (generated; don't edit). |
+| `phone-tablet/` | `bw-phone-setup.py`, the installer for the phone, and `bw-tablet-setup.py`, the installer for tablets. These are the files to download. `src/` holds the scripts packed inside the phone installer, written out so changes are easy to read (generated; don't edit). |
 | `pi/` | `bw-pi.py` for the Raspberry Pi, and `bw-pi-link-setup.py` to set up a phone or tablet to follow the Pi. Not yet run on real hardware. |
 | `tools/` | `bw-tool-forecast-check.py`, run on a computer to compare your wind logs with NWS marine forecasts. |
-| `dev/` | `extract.py` regenerates `phone-tablet/src/` from the installer. |
+| `dev/` | `extract.py` regenerates `phone-tablet/src/`, and `build_tablet.py` builds `bw-tablet-setup.py`, both from `bw-phone-setup.py`. Edit only the phone installer, then run both. |
 | `CHANGELOG.md` | Every version and what changed, newest first. |
 
 ## History
@@ -20,18 +20,28 @@ Every saved version of every file is its own commit, from the first wind alarm o
 
 Commit times before 2026-12-08b are approximate; the order is exact. Before the first installer, most of the phone setup was code pasted into Termux rather than downloaded files. Those steps are rebuilt from the code shown in the chat, in `phone-tablet/early/` (widget buttons in `phone-tablet/early/shortcuts/`). They show what the chat said to run, so if a step was skipped or a paste went wrong, the phone may have differed. The rebuilt scripts stay at their last pasted version once the installers (`install_compass.py` and later) take over. From `install_compass.py` on, the history is exact.
 
-## Installing on the phone
+## Names
+
+Every file starts with `bw-` and the device it runs on: `bw-phone-…`, `bw-tablet-…`, `bw-pi-…`, or `bw-tool-…` for a computer. Before 2026-12-08e the installer was called `boatwatch_setup.py`, and the Pi and tool files had other names; the history follows each file across the rename.
+
+## Installing
 
 Requires Termux, Termux:API and Termux:Widget from F-Droid.
 
-1. Download `phone-tablet/bw-phone-setup.py` to the phone and open it with Termux.
-2. In Termux, stop anything running, then install the newest download:
+**Phone:** download `phone-tablet/bw-phone-setup.py`, open it with Termux, then run:
 
 ```
 pkill -f 'wind.py|anchor.py|dash.py|watchdog.py'
 python "$(ls -t ~/downloads/bw-phone-setup*.py | head -1)"
 ```
 
-On a tablet, add ` tablet` to the end of the second line. The first line also stops a running anchor alarm; restart it from the dashboard's last-spot button afterward.
+The first line also stops a running anchor alarm; restart it from the dashboard's last-spot button afterward.
 
-The installer prints its version when it finishes. It saves your old scripts to a backup folder first, and keeps your settings and logs.
+**Tablet:** download `phone-tablet/bw-tablet-setup.py`, open it with Termux, then run:
+
+```
+pkill -f 'tablet_watch.py'
+python "$(ls -t ~/downloads/bw-tablet-setup*.py | head -1)"
+```
+
+Both installers print their version when they finish. The phone installer saves your old scripts to a backup folder first, and keeps your settings and logs.

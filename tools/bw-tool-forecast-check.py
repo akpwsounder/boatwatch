@@ -14,8 +14,8 @@ What it does, automatically:
      trips.csv with ratings, which forecasts usually mean a bad trip.
 
 Install once:   pip install pandas shapely pyproj pyshp requests
-Run:            python wind_vs_forecast.py BoatLog
-                python wind_vs_forecast.py BoatLog --trips trips.csv --height 3.5
+Run:            python bw-tool-forecast-check.py BoatLog
+                python bw-tool-forecast-check.py BoatLog --trips trips.csv --height 3.5
 
 trips.csv (optional), one row per trip:
     date,rating,turned_back,notes

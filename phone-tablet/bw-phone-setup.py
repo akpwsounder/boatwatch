@@ -1,9 +1,9 @@
-# BOATWATCH_SETUP: installs BoatWatch.
-#   Phone:   python boatwatch_setup.py
-#   Tablet:  python boatwatch_setup.py tablet
+# BOATWATCH_SETUP: installs BoatWatch on the phone.
+#   Phone:   python bw-phone-setup.py
+#   Tablets: use bw-tablet-setup.py (this file still accepts "tablet" too)
 # Safe to run again to update: your old files are saved to a backup folder first.
 import os, re, sys, glob, shutil, time, base64, subprocess
-VERSION = "2026-12-08d"
+VERSION = "2026-12-08e"
 H = os.path.expanduser("~")
 SC = os.path.join(H, ".shortcuts")
 TK = os.path.join(SC, "tasks")
