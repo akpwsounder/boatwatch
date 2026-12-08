@@ -2,14 +2,15 @@
 
 Every saved version of every BoatWatch file, newest first. Updated with every change.
 
-- **Phone and tablet:** `phone-tablet/boatwatch_setup.py`, the installer you download. Before it existed, the phone was set up with the separate files in `phone-tablet/early/`.
-- **Pi:** `pi/boatwatch.py` runs on the Raspberry Pi; `pi/boatwatch_link_setup.py` sets up a phone or tablet to follow it.
-- **Tools:** `tools/wind_vs_forecast.py` runs on a computer.
+- **Phone and tablet:** `phone-tablet/bw-phone-setup.py` and `phone-tablet/bw-tablet-setup.py` (called `boatwatch_setup.py` before 2026-12-08e), the installers you download. Before it existed, the phone was set up with the separate files in `phone-tablet/early/`.
+- **Pi:** `pi/bw-pi.py` runs on the Raspberry Pi; `pi/bw-pi-link-setup.py` sets up a phone or tablet to follow it (called `boatwatch.py` and `boatwatch_link_setup.py` before the rename).
+- **Tools:** `tools/bw-tool-forecast-check.py` runs on a computer (called `wind_vs_forecast.py` before the rename).
 
 Each row is one commit. Dates before 2026-12-08b are approximate; the order is exact.
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-08 | All | Rename | **Files renamed** so each name says which device it's for: `bw-phone-setup.py`, `bw-pi.py`, `bw-pi-link-setup.py`, `bw-tool-forecast-check.py`. Contents unchanged. |
 | 2026-12-08 | Phone and tablet | 2026-12-08d | **Stop all alarms** button moved to the top of the dashboard, next to the clock button, with an on-page Yes/Cancel confirmation that closes by itself after 10 seconds. |
 | 2026-12-08 | Phone and tablet | 2026-12-08c | **Last update tile** only turns red when data that a running alarm or monitor needs is late: GPS for the anchor alarm, wind for the wind alarm or Monitor. Feeds not in use show "(off)". |
 | 2026-12-08 | Phone and tablet | 2026-12-08b | **Anchor alarm Silence fix:** Silence is checked again right after each GPS request, so a tap during a long GPS wait no longer gets one more alarm round. |

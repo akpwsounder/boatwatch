@@ -1,4 +1,4 @@
-"""Write the scripts packed inside phone-tablet/boatwatch_setup.py out to phone-tablet/src/.
+"""Write the scripts packed inside phone-tablet/bw-phone-setup.py out to phone-tablet/src/.
 
 Run from the repository folder after replacing the installer:
     python dev/extract.py
@@ -8,7 +8,7 @@ import ast, os, shutil
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PH = os.path.join(ROOT, "phone-tablet")
-tree = ast.parse(open(os.path.join(PH, "boatwatch_setup.py"), encoding="utf-8").read())
+tree = ast.parse(open(os.path.join(PH, "bw-phone-setup.py"), encoding="utf-8").read())
 vals = {}
 for node in tree.body:
     if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):

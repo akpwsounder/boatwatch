@@ -8,9 +8,9 @@ This is a homemade aid, not a replacement for good anchoring and keeping a watch
 
 | Folder | What it is |
 |---|---|
-| `phone-tablet/` | `boatwatch_setup.py`, the installer for the phone and tablets. This is the file to download. `src/` holds the scripts packed inside it, written out so changes are easy to read (generated; don't edit). |
-| `pi/` | `boatwatch.py` for the Raspberry Pi, and `boatwatch_link_setup.py` to set up a phone or tablet to follow the Pi. Not yet run on real hardware. |
-| `tools/` | `wind_vs_forecast.py`, run on a computer to compare your wind logs with NWS marine forecasts. |
+| `phone-tablet/` | `bw-phone-setup.py`, the installer for the phone and tablets. This is the file to download. `src/` holds the scripts packed inside it, written out so changes are easy to read (generated; don't edit). |
+| `pi/` | `bw-pi.py` for the Raspberry Pi, and `bw-pi-link-setup.py` to set up a phone or tablet to follow the Pi. Not yet run on real hardware. |
+| `tools/` | `bw-tool-forecast-check.py`, run on a computer to compare your wind logs with NWS marine forecasts. |
 | `dev/` | `extract.py` regenerates `phone-tablet/src/` from the installer. |
 | `CHANGELOG.md` | Every version and what changed, newest first. |
 
@@ -24,12 +24,12 @@ Commit times before 2026-12-08b are approximate; the order is exact. Before the 
 
 Requires Termux, Termux:API and Termux:Widget from F-Droid.
 
-1. Download `phone-tablet/boatwatch_setup.py` to the phone and open it with Termux.
+1. Download `phone-tablet/bw-phone-setup.py` to the phone and open it with Termux.
 2. In Termux, stop anything running, then install the newest download:
 
 ```
 pkill -f 'wind.py|anchor.py|dash.py|watchdog.py'
-python "$(ls -t ~/downloads/boatwatch_setup*.py | head -1)"
+python "$(ls -t ~/downloads/bw-phone-setup*.py | head -1)"
 ```
 
 On a tablet, add ` tablet` to the end of the second line. The first line also stops a running anchor alarm; restart it from the dashboard's last-spot button afterward.
