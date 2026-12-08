@@ -630,10 +630,21 @@ function setHover(t) {
     if (!st || !g) continue;
     if (t == null || t < st.t0 - 120 || t > st.t1 + 120) { g.innerHTML = ''; continue; }
     let h = `<line x1="${st.X(t).toFixed(1)}" x2="${st.X(t).toFixed(1)}" y1="0" y2="${$(id).clientHeight - 20}" stroke="var(--hov)" stroke-width="1"/>`;
+    const vals = [];
     for (const se of st.series) {
       const r = nearest(se.rows, t, se.tol || 120);
-      if (r && r[se.i] != null) h += `<circle cx="${st.X(r[0]).toFixed(1)}" cy="${st.Y(r[se.i]).toFixed(1)}" r="4" fill="${se.c}" stroke="var(--panel)" stroke-width="2"/>`;
+      if (r && r[se.i] != null) {
+        h += `<circle cx="${st.X(r[0]).toFixed(1)}" cy="${st.Y(r[se.i]).toFixed(1)}" r="4" fill="${se.c}" stroke="var(--panel)" stroke-width="2"/>`;
+        if (se.name != null) vals.push((se.name ? se.name + ' ' : '') + r[se.i].toFixed(se.dp || 0) + (se.unit || ''));
+      }
     }
+    // Pop-up with the day, time and values, kept inside the chart
+    const l1 = dayhm(t), l2 = vals.join(' · '), cw = $(id).clientWidth;
+    const bw = Math.max(l1.length, l2.length) * 7 + 16, bh = l2 ? 38 : 22;
+    const bx = Math.max(st.L, Math.min(cw - st.R - bw, st.X(t) - bw / 2));
+    h += `<rect x="${bx.toFixed(1)}" y="2" width="${bw}" height="${bh}" rx="6" fill="#0b1118" stroke="var(--hov)" stroke-opacity="0.6"/>`
+      + `<text x="${(bx + 8).toFixed(1)}" y="16" style="fill:var(--ink);font-size:12px">${l1}</text>`
+      + (l2 ? `<text x="${(bx + 8).toFixed(1)}" y="32" style="fill:var(--ink);font-size:12px;font-weight:600">${l2}</text>` : '');
     g.innerHTML = h;
   }
   const ro = $('readout');
@@ -684,12 +695,12 @@ function ages() {
 }
 function drawAll() {
   drawPlot();
-  drawTS('tsW', [{rows: D.wind, i: 1, c: 'var(--wind)'}, {rows: D.wind, i: 2, c: 'var(--gust)'}]);
+  drawTS('tsW', [{rows: D.wind, i: 1, c: 'var(--wind)', name: 'wind', unit: ' kt'}, {rows: D.wind, i: 2, c: 'var(--gust)', name: 'gust', unit: ' kt'}]);
   const la = D.anchor[D.anchor.length - 1];
-  drawTS('tsD', [{rows: D.anchor, i: 4, c: 'var(--ink)'}], la ? la[7] : null);
+  drawTS('tsD', [{rows: D.anchor, i: 4, c: 'var(--ink)', name: '', unit: ' ft from anchor'}], la ? la[7] : null);
   const ws = D.wx_step || 120, wo = {gap: Math.max(GAP, ws * 3), tol: ws};
-  drawTS('tsP', [Object.assign({rows: D.wx || [], i: 1, c: 'var(--hov)'}, wo)], null, true);
-  drawTS('tsT', [Object.assign({rows: D.wx || [], i: 2, c: 'var(--ink)'}, wo), Object.assign({rows: D.wx || [], i: 3, c: 'var(--gust)'}, wo)], null, true);
+  drawTS('tsP', [Object.assign({rows: D.wx || [], i: 1, c: 'var(--hov)', name: '', unit: ' mb', dp: 1}, wo)], null, true);
+  drawTS('tsT', [Object.assign({rows: D.wx || [], i: 2, c: 'var(--ink)', name: 'air', unit: '°F'}, wo), Object.assign({rows: D.wx || [], i: 3, c: 'var(--gust)', name: 'dew', unit: '°F'}, wo)], null, true);
   setHover(hoverT);
 }
 // Weather chart window, remembered on this device
