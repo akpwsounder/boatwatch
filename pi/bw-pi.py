@@ -33,7 +33,7 @@ GPS_STALE_S = 60           # alarm if no GPS fix for this long (anchor alarm on)
 PORT = 8080
 RELAY_PIN = 17             # GPIO17, physical pin 11
 BUTTON_PIN = 27            # GPIO27, physical pin 13
-SETTINGS_FILE = os.path.expanduser("~/boatwatch/settings.json")
+SETTINGS_FILE = os.path.expanduser("~/bw-pi/settings.json")
 
 MPH_TO_KT = 0.868976
 FT_PER_DEG = 364812.0      # feet per degree of latitude
@@ -207,7 +207,7 @@ def command(action, value):
     elif action == "mesh_test":
         if mesh is None:
             return "Shore radio not connected. Run System check"
-        mesh_send("BoatWatch test message", bell=True)
+        mesh_send("BoatWatch Pi test message", bell=True)
         return "Test message sent to the shore radio"
     else:
         return "Unknown command"
@@ -338,7 +338,7 @@ def battery_loop():
 def status_line():
     """Short status for the hourly shore message. Called with the lock held."""
     s = state
-    parts = ["BoatWatch OK"]
+    parts = ["BoatWatch Pi OK"]
     if s["wind_kt"] is not None:
         parts.append("wind %.0f g%.0f kt" % (s["wind_kt"], s["gust_kt"]))
     if settings["anchor"] and s["distance_ft"] is not None:
@@ -522,7 +522,7 @@ def main():
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     state["wind_time"] = state["gps_time"] = time.monotonic()  # grace period after startup
-    print("BoatWatch running on port %d" % PORT)
+    print("BoatWatch Pi running on port %d" % PORT)
 
     announced = set()  # alarm kinds already sent to the shore radio
     last_mesh = last_status = time.monotonic()
@@ -537,11 +537,11 @@ def main():
             active = [m for k, m in state["alarms"] if k not in silenced]
             new_kinds = (kinds - silenced) - announced
             if active and (new_kinds or now - last_mesh > MESH_REPEAT_MIN * 60):
-                mesh_send("BoatWatch ALARM: " + ". ".join(active), bell=True)
+                mesh_send("BoatWatch Pi ALARM: " + ". ".join(active), bell=True)
                 announced |= kinds - silenced
                 last_mesh = now
             elif not kinds and announced:
-                mesh_send("BoatWatch: all clear")
+                mesh_send("BoatWatch Pi: all clear")
                 announced = set()
             announced &= kinds
             if MESH_STATUS_MIN and now - last_status > MESH_STATUS_MIN * 60:
@@ -557,7 +557,7 @@ def main():
 
 
 PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>BoatWatch</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>BoatWatch Pi</title>
 <style>
 body{font-family:sans-serif;margin:0;padding:12px;background:#111;color:#eee;font-size:17px}
 h2{font-size:15px;color:#9ab;margin:18px 0 6px;text-transform:uppercase;letter-spacing:1px}
@@ -667,7 +667,7 @@ function load(){fetch('/json').then(r=>r.json()).then(d=>{
   k=95/Math.max(d.radius,Math.hypot(dx,dy)*1.1);
   s='<circle cx="110" cy="110" r="'+d.radius*k+'" fill="none" stroke="#1565c0" stroke-width="2"/>'+s+
    '<circle cx="'+(110+dx*k)+'" cy="'+(110-dy*k)+'" r="7" fill="'+(d.distance_ft>d.radius?'#e53935':'#43a047')+'"/>'}
- m.innerHTML=s}).catch(e=>{var b=document.getElementById('banner');b.textContent='Lost connection to BoatWatch';b.className='alarm'})}
+ m.innerHTML=s}).catch(e=>{var b=document.getElementById('banner');b.textContent='Lost connection to BoatWatch Pi';b.className='alarm'})}
 load();setInterval(load,3000);
 </script></body></html>"""
 

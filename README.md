@@ -9,7 +9,7 @@ This is a homemade aid, not a replacement for good anchoring and keeping a watch
 | Folder | What it is |
 |---|---|
 | `phone-tablet/` | `bw-phone-setup.py`, the installer for the phone, and `bw-tablet-setup.py`, the installer for tablets. These are the files to download. `src/` holds the scripts packed inside the phone installer, written out so changes are easy to read (generated; don't edit). |
-| `pi/` | `bw-pi.py` for the Raspberry Pi, and `bw-pi-link-setup.py` to set up a phone or tablet to follow the Pi. Not yet run on real hardware. |
+| `pi/` | **BoatWatch Pi**, the standalone Raspberry Pi version: `bw-pi.py` runs on the Pi, and `bw-pi-link-setup.py` sets up a phone or tablet to follow it. Not yet run on real hardware. |
 | `tools/` | `bw-tool-forecast-check.py`, run on a computer to compare your wind logs with NWS marine forecasts. |
 | `dev/` | `extract.py` regenerates `phone-tablet/src/`, and `build_tablet.py` builds `bw-tablet-setup.py`, both from `bw-phone-setup.py`. Edit only the phone installer, then run both. |
 | `CHANGELOG.md` | Every version and what changed, newest first. |
@@ -28,7 +28,21 @@ Every file starts with `bw-` and the device it runs on: `bw-phone-…`, `bw-tabl
 
 Requires Termux, Termux:API and Termux:Widget from F-Droid.
 
-**Phone:** download `phone-tablet/bw-phone-setup.py`, open it with Termux, then run:
+**First install, straight from GitHub.** On a new phone, open Termux and paste this one line. It updates Termux, installs Python and downloads and runs the newest installer:
+
+```
+yes | pkg upgrade; pkg install -y python termux-api curl && curl -L -o bw-phone-setup.py https://raw.githubusercontent.com/akpwsounder/boatwatch/main/phone-tablet/bw-phone-setup.py && python bw-phone-setup.py
+```
+
+On a tablet, the same line with the tablet installer:
+
+```
+yes | pkg upgrade; pkg install -y python termux-api curl && curl -L -o bw-tablet-setup.py https://raw.githubusercontent.com/akpwsounder/boatwatch/main/phone-tablet/bw-tablet-setup.py && python bw-tablet-setup.py
+```
+
+To update later, paste the same line again.
+
+**From a downloaded file instead.** **Phone:** download `phone-tablet/bw-phone-setup.py`, open it with Termux, then run:
 
 ```
 pkill -f 'wind.py|anchor.py|dash.py|watchdog.py'

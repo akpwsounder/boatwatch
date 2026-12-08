@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-08 | Pi | bw-pi.py 8, bw-pi-link-setup.py 3 | **Named BoatWatch Pi** so it isn't confused with the phone version: dashboard title, shore radio messages, phone and tablet alerts ("BoatWatch Pi alarm") and the Wi-Fi name in the link's instructions (`BoatWatch-Pi`). Settings move to `~/bw-pi/settings.json`, matching the build guide's new `~/bw-pi` folder. |
 | 2026-12-08 | Phone and tablet | 2026-12-08e | **Separate tablet installer**, `bw-tablet-setup.py` (30 KB instead of 300 KB), built from the phone installer by `dev/build_tablet.py` so the two always match. Top comments and the forecast tool's usage lines updated for the new names. The phone installer still accepts `tablet`. No change to how anything works. |
 | 2026-12-08 | All | Rename | **Files renamed** so each name says which device it's for: `bw-phone-setup.py`, `bw-pi.py`, `bw-pi-link-setup.py`, `bw-tool-forecast-check.py`. Contents unchanged. |
 | 2026-12-08 | Phone and tablet | 2026-12-08d | **Stop all alarms** button moved to the top of the dashboard, next to the clock button, with an on-page Yes/Cancel confirmation that closes by itself after 10 seconds. |
