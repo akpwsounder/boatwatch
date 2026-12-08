@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-07 | Phone and tablet | 2026-12-07s | **Dashboard reorganized** into Wind, Anchor and Weather sections with tiles, and a Last update tile at the top. |
 | 2026-12-07 | Phone and tablet | 2026-12-07r | **Tap a chart** for a pop-up with the day, time and values, kept inside the chart. |
 | 2026-12-07 | Phone and tablet | 2026-12-07q | With the anchor alarm off, the swing plot and Farthest swing are cleared ("No anchor alarm running"), and Max gust covers the last 12 hours. |
 | 2026-12-07 | Phone and tablet | 2026-12-07p | **Clock button** at the top of the dashboard switches between AM/PM and 24-hour times, remembered on each device. |

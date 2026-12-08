@@ -362,7 +362,7 @@ header{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap
 .tile b{display:block;font-size:clamp(22px,6vw,30px);font-weight:600;line-height:1.15;white-space:nowrap}
 .tile span{color:var(--mute);font-size:13px}
 .warn,.warn b{color:var(--alarm)}
-main{padding:0 12px 16px;display:grid;gap:12px}
+main{padding:0 12px 16px;display:grid;gap:14px;align-items:start}
 @media(min-width:900px){main{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}}
 .card{background:var(--panel);border-radius:10px;padding:10px}
 h2{font-size:14px;font-weight:600;margin:2px 4px 8px;color:var(--mute)}
@@ -380,7 +380,13 @@ svg text{fill:var(--mute);font-size:11px}
 .ctl button.big{width:100%;font-weight:600;font-size:17px}
 .ctl input{width:84px;min-height:44px;border-radius:8px;border:1px solid var(--grid);background:#0b1118;color:var(--ink);font:inherit;font-size:16px;padding:0 10px}
 .banner{background:#5a1a14;border:1px solid var(--alarm);color:#fff;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-weight:600}
-#ctlMsg{font-size:13px;color:var(--mute);min-height:1.4em}
+.ctlmsg{font-size:13px;color:var(--mute);min-height:1.4em}
+.top{display:grid;gap:8px;margin:8px 12px 12px}.toprow{display:flex;gap:8px;align-items:stretch}
+.ctl.in{margin:0}.grp{border-top:4px solid var(--mute);padding-top:8px}
+.g-wind{border-top-color:var(--wind)}.g-anchor{border-top-color:#b48cf2}.g-wx{border-top-color:var(--hov)}.g-tools{border-top-color:var(--grid)}
+.gh{font-size:18px;font-weight:700;margin:2px 4px 10px;color:var(--ink)}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:10px}.grp .tile,.top .tile{background:#0f1620}
+.grp > h2{margin-top:12px}
 .ainfo{background:#0f1620;border-radius:8px;padding:10px 12px;margin:4px 0 10px}
 .ast{font-weight:600}.ast.on{color:#3fb950}.ast.off{color:var(--mute)}.ast.snd{color:var(--alarm)}
 .apos{font-size:clamp(17px,4.6vw,21px);font-family:ui-monospace,Menlo,monospace;margin-top:4px}
@@ -392,22 +398,35 @@ svg text{fill:var(--mute);font-size:11px}
 .wxgrid span{color:var(--mute);font-size:13px}
 .wxgrid .warn b{color:var(--hov)}
 </style></head><body>
-<div class="ctl" style="display:flex;justify-content:flex-end;margin:8px 12px 0"><button id="bClock" aria-label="Switch between AM/PM and 24-hour times">AM/PM</button></div>
-<header>
- <div class="tile" id="kW"><span>Wind / gust</span><b id="tWind">--</b><span id="tDir">waiting for station</span></div>
- <div class="tile" id="kD"><span>From anchor</span><b id="tDist">--</b><span id="tRad">waiting for GPS</span></div>
- <div class="tile"><span>Max gust</span><b id="tMaxG">--</b><span id="tMaxGt"></span></div>
- <div class="tile"><span>Farthest swing</span><b id="tMaxD">--</b><span id="tMaxDt"></span></div>
- <div class="tile" id="kA"><span>Last update</span><b id="tAge">--</b><span id="tAgeSub"></span></div>
-</header>
-<section class="card ctl">
+<div class="top ctl">
+ <div class="toprow"><div class="tile" id="kA" style="flex:1"><span>Last update</span><b id="tAge">--</b><span id="tAgeSub"></span></div><button id="bClock" aria-label="Switch between AM/PM and 24-hour times">AM/PM</button></div>
  <div id="banner" class="banner" hidden></div>
  <div id="wxBanner" class="wxban" hidden></div>
  <button id="bSil" class="big">Silence all alarms</button>
- <h2 style="margin-top:12px">Wind alarm <span id="curLim"></span></h2>
+</div>
+<main>
+<section class="card grp g-wind">
+ <h1 class="gh">Wind</h1>
+ <div class="tiles">
+ <div class="tile" id="kW"><span>Wind / gust</span><b id="tWind">--</b><span id="tDir">waiting for station</span></div>
+ <div class="tile"><span>Max gust</span><b id="tMaxG">--</b><span id="tMaxGt"></span></div>
+ </div>
+ <div class="ctl in">
+ <h2>Wind alarm <span id="curLim"></span></h2>
  <div class="row" id="windBtns"></div>
  <div class="row"><input id="ig" inputmode="decimal" placeholder="gust"><input id="is" inputmode="decimal" placeholder="sustained"><button id="bWind">Set</button></div>
- <h2>Anchor alarm</h2>
+ <div class="ctlmsg" aria-live="polite"></div>
+ </div>
+  <h2>Wind and gust, kt, last 12 h</h2><div class="ts"><svg class="f" id="tsW"></svg></div>
+  <div class="legend" style="margin-top:-4px"><span><span class="sw" style="background:var(--gust)"></span>gust</span><span><span class="sw" style="background:var(--wind)"></span>sustained</span></div>
+</section>
+<section class="card grp g-anchor">
+ <h1 class="gh">Anchor</h1>
+ <div class="tiles">
+ <div class="tile" id="kD"><span>From anchor</span><b id="tDist">--</b><span id="tRad">waiting for GPS</span></div>
+ <div class="tile"><span>Farthest swing</span><b id="tMaxD">--</b><span id="tMaxDt"></span></div>
+ </div>
+ <div class="ctl in">
  <div id="anchorInfo" class="ainfo"></div>
  <h2>Set anchor</h2>
  <div class="row"><input id="aRad" inputmode="decimal" placeholder="radius ft"><button id="bHere">Anchor here</button></div>
@@ -415,32 +434,16 @@ svg text{fill:var(--mute);font-size:11px}
  <div class="row" id="lastRow" hidden><button id="bLast">Anchor at last spot</button><span id="lastTxt" style="color:var(--mute);font-size:14px"></span></div>
  <h2>Anchor radius <span id="curRad"></span></h2>
  <div class="row"><button data-d="-5">−5 ft</button><button data-d="5">+5 ft</button><button id="bFit">Fit to boat +25</button><input id="ir" inputmode="decimal" placeholder="ft"><button id="bRad">Set</button><button class="stop" id="bStopA">Stop anchor alarm</button></div>
- <div id="ctlMsg" aria-live="polite"></div>
- <details style="margin-top:8px"><summary style="min-height:44px;line-height:44px;cursor:pointer;color:var(--mute)">Setup and tools</summary>
-  <div class="row"><button id="bFix">Fix-IP</button><button id="bBak">Backup</button><button id="bTest">Test alarm</button><button class="stop" id="bStopAll">Stop everything</button></div>
-  <h2>Calibrate compass <span id="curCal"></span></h2>
-  <div class="row"><input id="cTrue" inputmode="decimal" placeholder="bow °T"><button id="bCalT">Calibrate</button><button id="bCalG">Use GPS course</button></div>
-  <h2>House Wi-Fi <span id="curHouse"></span></h2>
-  <div class="row"><button id="bHouse">Use current Wi-Fi</button><button id="bHouseX">Clear</button></div>
-  <h2>System check</h2>
-  <div class="row"><button id="bChk">Run system check</button></div>
-  <div id="chk"></div>
- </details>
-</section>
-<p style="margin:-4px 16px 8px;font-size:14px"><a href="/help" style="color:#7cc4ff">Guide and checklists</a></p>
-<main>
- <section class="card"><h2>Swing track, colored by gust, north up</h2>
+ <div class="ctlmsg" aria-live="polite"></div>
+ </div>
+  <h2>Swing track, colored by gust, north up</h2>
   <div class="ctl row" style="margin:0 0 6px;align-items:center"><button id="zFit">Fit track</button><button id="zOut" aria-label="Zoom out">−</button><button id="zIn" aria-label="Zoom in">+</button><span id="zTxt" style="color:var(--mute);font-size:14px"></span></div>
   <div class="plot"><svg class="f" id="plot"></svg></div>
   <div class="legend"><span>Gust 0</span><div class="ramp" id="ramp"></div><span>25+ kt</span><span><span class="sw" style="background:var(--alarm)"></span>alarm radius</span></div>
   <div id="readout">Tap or drag on a chart to see any moment of the night.</div>
- </section>
- <section class="card">
-  <h2>Wind and gust, kt, last 12 h</h2><div class="ts"><svg class="f" id="tsW"></svg></div>
-  <div class="legend" style="margin-top:-4px;margin-bottom:12px"><span><span class="sw" style="background:var(--gust)"></span>gust</span><span><span class="sw" style="background:var(--wind)"></span>sustained</span></div>
   <h2>Distance from anchor, ft, last 12 h</h2><div class="ts"><svg class="f" id="tsD"></svg></div>
- </section>
- <section class="card"><h2>Weather</h2>
+</section>
+<section class="card grp g-wx"><h1 class="gh">Weather</h1>
   <div class="wxgrid">
    <div id="kP"><span>Pressure</span><b id="wP">--</b><span id="wPt">waiting for station</span></div>
    <div id="kT"><span>Air / dew point</span><b id="wT">--</b><span id="wTs"></span></div>
@@ -452,6 +455,20 @@ svg text{fill:var(--mute);font-size:11px}
   <h2>Air and dew point, °F, last <span class="wxh">12</span> h</h2><div class="ts"><svg class="f" id="tsT"></svg></div>
   <div class="legend" style="margin-top:-4px"><span><span class="sw" style="background:var(--ink)"></span>air</span><span><span class="sw" style="background:var(--gust)"></span>dew point</span><span>Lines close together: fog likely</span></div>
  </section>
+<section class="card grp g-tools ctl in">
+ <details><summary style="min-height:44px;line-height:44px;cursor:pointer;color:var(--mute)">Setup and tools</summary>
+  <div class="ctlmsg" aria-live="polite"></div>
+  <div class="row"><button id="bFix">Fix-IP</button><button id="bBak">Backup</button><button id="bTest">Test alarm</button><button class="stop" id="bStopAll">Stop everything</button></div>
+  <h2>Calibrate compass <span id="curCal"></span></h2>
+  <div class="row"><input id="cTrue" inputmode="decimal" placeholder="bow °T"><button id="bCalT">Calibrate</button><button id="bCalG">Use GPS course</button></div>
+  <h2>House Wi-Fi <span id="curHouse"></span></h2>
+  <div class="row"><button id="bHouse">Use current Wi-Fi</button><button id="bHouseX">Clear</button></div>
+  <h2>System check</h2>
+  <div class="row"><button id="bChk">Run system check</button></div>
+  <div id="chk"></div>
+ </details>
+ <p style="margin:6px 4px 2px;font-size:14px"><a href="/help" style="color:#7cc4ff">Guide and checklists</a></p>
+</section>
 </main>
 <script>
 {
@@ -739,7 +756,13 @@ setInterval(load, 5000);
 const LIMS = [[10,5],[15,10],[20,15],[25,20],[30,25]];
 $('windBtns').innerHTML = LIMS.map(([g,s]) => `<button data-g="${g}" data-s="${s}">${g} / ${s}</button>`).join('')
   + '<button data-mon="1">Monitor</button><button class="stop" id="bStopW">Stop wind</button>';
-const msg = t => { $('ctlMsg').textContent = t; };
+// Messages show in the section whose button was tapped last
+let msgSec = null;
+document.addEventListener('click', e => { const sc = e.target.closest('section'); if (sc && sc.querySelector('.ctlmsg')) msgSec = sc; }, true);
+const msg = t => {
+  const tgt = (msgSec || document).querySelector('.ctlmsg');
+  document.querySelectorAll('.ctlmsg').forEach(e => { e.textContent = e === tgt ? t : ''; });
+};
 async function act(p) {
   try {
     const r = await fetch('/control', {method: 'POST', body: new URLSearchParams(p)});
