@@ -3,7 +3,7 @@
 #   Tablet:  python boatwatch_setup.py tablet
 # Safe to run again to update: your old files are saved to a backup folder first.
 import os, re, sys, glob, shutil, time, base64, subprocess
-VERSION = "2026-12-07e"
+VERSION = "2026-12-07f"
 H = os.path.expanduser("~")
 SC = os.path.join(H, ".shortcuts")
 TK = os.path.join(SC, "tasks")
@@ -18,7 +18,9 @@ WD = "pgrep -f watchdog.py >/dev/null || (nohup python ~/watchdog.py >/dev/null 
 DASH = "pgrep -f dash.py >/dev/null || (nohup python ~/dash.py >/dev/null 2>&1 &)\n"
 STOP_TAIL = ("if ! pgrep -f 'wind.py|anchor.py' >/dev/null; then\n"
              "  pkill -f watchdog.py\n  termux-notification-remove watchdogalarm\n"
-             "  rm -f ~/.alarm_volume_set ~/.alarm_watchdog\n  termux-wake-unlock\nfi\n")
+             "  rm -f ~/.alarm_volume_set ~/.alarm_watchdog\n"
+             "  pgrep -f dash.py >/dev/null || termux-wake-unlock\n"   # keep the phone awake while the dashboard runs
+             "fi\n")
 
 def btn(path, body):
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -88,7 +90,7 @@ def phone():
     btn(os.path.join(SC, "Anchor-Stop"), "pkill -f anchor.py\nrm -f ~/.anchor_radius ~/.anchor_pos ~/.hb_anchor ~/.resume_anchor ~/.alarm_anchor\n"
         "termux-notification-remove anchoralarm\ntermux-notification-remove anchorstatus\n"
         "cd ~ && python -c \"import boatstatus; boatstatus.clear('anchor')\"\n" + STOP_TAIL + "echo Anchor alarm stopped\n")
-    btn(os.path.join(SC, "Boat-Dashboard"), "pkill -f dash.py\n(sleep 2; termux-open-url http://localhost:8081) &\npython ~/dash.py\n")
+    btn(os.path.join(SC, "Boat-Dashboard"), "termux-wake-lock\npkill -f dash.py\n(sleep 2; termux-open-url http://localhost:8081) &\npython ~/dash.py\n")
     btn(os.path.join(SC, "Fix-IP"), "python ~/fixip.py\necho\nread -p 'Press Enter to close' x\n")
     btn(os.path.join(SC, "Compass-Cal"), "python ~/compass_cal.py\n")
     btn(os.path.join(TK, "Radius+5"), "python ~/radius.py 5\n")
