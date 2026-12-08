@@ -61,11 +61,19 @@ def status():
     return {"now": int(time.time()), "alarms": alarms, "status": lines,
             "weather": weather.read() if running("wind.py") else None,
             "limits": readf(".wind_limits") if running("wind.py") else None,
-            "radius": readf(".anchor_radius") if running("anchor.py") else None,
-            "anchor_pos": anchor_pos() if running("anchor.py") else None,
+            "radius": readf(".anchor_radius") if anchor_on() else None,
+            "anchor_pos": anchor_pos() if anchor_on() else None,
             "last_anchor": last_anchor(),
             "compass": dict(zip(("offset", "calibrated"), nav.read_offset())),
             "house": nav.read_house()}
+
+def anchor_on():
+    """The anchor alarm is running: it has an anchor position and its heartbeat is fresh.
+    Doesn't depend on GPS rows (those stop when the fix is poor) or on matching process names."""
+    try:
+        return readf(".anchor_pos") is not None and time.time() - os.path.getmtime(os.path.join(H, ".hb_anchor")) <= 240
+    except OSError:
+        return False
 
 def anchor_pos():
     """Anchor position of the running anchor alarm, from ~/.anchor_pos or the anchor log."""
@@ -294,7 +302,7 @@ def control(f):
             open(os.path.join(H, n), "w").close()
         return "Alarms silenced"
     if a == "radius_fit":
-        if not running("anchor.py") or readf(".anchor_radius") is None:
+        if not anchor_on() or readf(".anchor_radius") is None:
             return "Anchor alarm is not running"
         d = boatlog.recent_anchor_dist(60)
         if d is None:
@@ -304,7 +312,7 @@ def control(f):
         return "Anchor radius now %d ft: boat is %d ft from the anchor, plus 25 ft" % (new, d)
     if a == "radius":
         r = readf(".anchor_radius")
-        if r is None or not running("anchor.py"):
+        if r is None or not anchor_on():
             return "Anchor alarm is not running. Set it on the phone."
         new = float(f["set"]) if f.get("set") else float(r) + float(f.get("d", 0))
         new = max(5, new)
@@ -334,7 +342,8 @@ def data(wxh=HOURS):
         "now": int(time.time()),
         "wind": read_rows("wind", ["wind_kt", "gust_kt", "wind_dir", "true_dir", "true_kt", "true_gust_kt", "sog_kt", "heading_src", "heading_true"]),
         "anchor": anchor,
-        "anchor_live": bool(anchor) and running("anchor.py") and time.time() - anchor[-1][0] <= 600,
+        "anchor_live": anchor_on(),
+        "anchor_at": [anchor_pos()[k] for k in ("lat", "lon")] if anchor_on() and anchor_pos() else None,
         "wx": wx_rows(wxh),
         "wx_step": WX_STEP.get(wxh, WX_STEP[HOURS]),
     }
@@ -534,14 +543,16 @@ function zoomBtns() {
 function spotRows() {
   const A = D.anchor, n = A.length;
   if (!n) return [];
-  const L = A[n - 1], k = Math.cos(L[5] * Math.PI / 180) * FTDEG;
-  return A.filter(r => r[5] != null && Math.hypot((r[6] - L[6]) * k, (r[5] - L[5]) * FTDEG) <= 3);
+  // The running alarm's anchor position when there is one, so a new anchoring never shows the old track
+  const ref = D.anchor_at || [A[n - 1][5], A[n - 1][6]], k = Math.cos(ref[0] * Math.PI / 180) * FTDEG;
+  return A.filter(r => r[5] != null && Math.hypot((r[6] - ref[1]) * k, (r[5] - ref[0]) * FTDEG) <= 3);
 }
+function lastSpot() { if (!D.anchor_live) return null; const sp = spotRows(); return sp[sp.length - 1] || null; }
 function drawPlot() {
   const s = $('plot'), W = s.clientWidth, H = s.clientHeight;
   if (!W) return;
   const A = D.anchor_live ? spotRows() : [];   // cleared when the anchor alarm is off
-  if (!A.length) { S.plot = null; s.innerHTML = `<text x="${W/2}" y="${H/2}" text-anchor="middle">No anchor alarm running</text>`; return; }
+  if (!A.length) { S.plot = null; s.innerHTML = `<text x="${W/2}" y="${H/2}" text-anchor="middle">${D.anchor_live ? 'Anchor alarm on, waiting for GPS' : 'No anchor alarm running'}</text>`; return; }
   const last = A[A.length - 1], alat = last[5], alon = last[6], rad = last[7] || 0;
   const k = Math.cos(alat * Math.PI / 180) * FTDEG;
   const xy = r => [(r[2] - alon) * k, (r[1] - alat) * FTDEG];
@@ -675,7 +686,7 @@ function setHover(t) {
 }
 
 function tiles() {
-  const lw = D.wind[D.wind.length - 1], la = D.anchor[D.anchor.length - 1];
+  const lw = D.wind[D.wind.length - 1], la = lastSpot();
   if (lw) {
     $('tWind').textContent = `${r0(lw[1])} / ${r0(lw[2])} kt`;
     const td = trueDir(lw);
@@ -688,10 +699,9 @@ function tiles() {
     $('tMaxG').textContent = m ? `${r0(m[2])} kt` : '--';
     $('tMaxGt').textContent = m ? 'at ' + hm(m[0]) + (sp.length ? ', since anchoring' : ', last 12 h') : '';
   }
-  if (la && !D.anchor_live) {
-    $('tDist').textContent = '--'; $('tRad').textContent = 'anchor alarm off'; $('kD').classList.remove('warn');
-  }
-  if (la && D.anchor_live) {
+  if (!la) {
+    $('tDist').textContent = '--'; $('tRad').textContent = D.anchor_live ? 'waiting for GPS' : 'anchor alarm off'; $('kD').classList.remove('warn');
+  } else {
     $('tDist').textContent = `${r0(la[4])} ft`;
     $('tRad').textContent = `limit ${r0(la[7])} ft, GPS +/- ${r0(la[3])} ft`;
     $('kD').classList.toggle('warn', la[7] && la[4] > la[7]);
@@ -702,7 +712,7 @@ function tiles() {
 }
 function ages() {
   const now = D.now + (Date.now() - fetchedAt) / 1000;
-  const lw = D.wind[D.wind.length - 1], la = D.anchor_live ? D.anchor[D.anchor.length - 1] : null;
+  const lw = D.wind[D.wind.length - 1], la = lastSpot();
   const aw = lw ? now - lw[0] : null, aa = la ? now - la[0] : null;
   const fmt = s => s == null ? 'none' : s < 90 ? Math.round(s) + ' s' : Math.round(s / 60) + ' min';
   const newest = [aw, aa].filter(v => v != null);
@@ -837,7 +847,7 @@ function anchorInfo(st) {
   if (snd) div('ast snd', '● ANCHOR ALARM SOUNDING: ' + snd);
   else div('ast on', '● Anchor alarm ON, radius ' + Math.round(parseFloat(st.radius)) + ' ft');
   div('apos', st.anchor_pos ? st.anchor_pos.text : 'Anchor position: waiting for GPS');
-  const la = D.anchor[D.anchor.length - 1];
+  const la = lastSpot();
   if (la && la[4] != null) div('adist', 'Boat ' + r0(la[4]) + ' ft from the anchor, updated ' + hm(la[0]));
 }
 // 3-hour pressure change (mb) to a plain-language outlook. Falls first, then rises.
