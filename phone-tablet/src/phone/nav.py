@@ -83,17 +83,29 @@ def read_offset():
 def save_offset(off):
     open(OFFSET_FILE, "w").write("%.1f" % off)
 
-def gps_fix():
-    out = _run(["termux-location", "-p", "gps", "-r", "once"], 60)
+LAST_FIX_SEC = 30   # a "last known" GPS fix this recent counts when a new request gets no answer
+
+def _fix(out):
     try:
         d = json.loads(out)
         spd = d.get("speed")
         return {"t": time.time(), "lat": d["latitude"], "lon": d["longitude"],
                 "acc": d.get("accuracy") or 10,
                 "speed_kt": None if spd is None else spd * KT,
-                "bearing": d.get("bearing")}
+                "bearing": d.get("bearing")}, d
     except Exception:
-        return None
+        return None, None
+
+def gps_fix():
+    g, d = _fix(_run(["termux-location", "-p", "gps", "-r", "once"], 45))
+    if g:
+        return g
+    # Android sometimes leaves a single GPS request unanswered even with a good signal.
+    # Its last known fix is fine when it is recent.
+    g, d = _fix(_run(["termux-location", "-p", "gps", "-r", "last"], 15))
+    if g and d.get("elapsedMs") is not None and d["elapsedMs"] <= LAST_FIX_SEC * 1000:
+        return g
+    return None
 
 def write_gps(g):
     try:

@@ -77,6 +77,8 @@ def anchor_on():
 
 def anchor_pos():
     """Anchor position of the running anchor alarm, from ~/.anchor_pos or the anchor log."""
+    if readf(".anchor_pos") == "wait":   # Anchor here, still waiting for the first GPS fix
+        return None
     try:
         lat, lon = [float(x) for x in readf(".anchor_pos").split()]
     except Exception:
@@ -550,7 +552,7 @@ function zoomBtns() {
 // Anchor at last spot continues the track, and any new Anchor-Set starts a fresh one.
 function spotRows() {
   const A = D.anchor, n = A.length;
-  if (!n) return [];
+  if (!n || (D.anchor_live && !D.anchor_at)) return [];   // Anchor here still waiting for its first fix
   // The running alarm's anchor position when there is one, so a new anchoring never shows the old track
   const ref = D.anchor_at || [A[n - 1][5], A[n - 1][6]], k = Math.cos(ref[0] * Math.PI / 180) * FTDEG;
   return A.filter(r => r[5] != null && Math.hypot((r[6] - ref[1]) * k, (r[5] - ref[0]) * FTDEG) <= 3);

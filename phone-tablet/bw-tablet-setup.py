@@ -3,7 +3,7 @@
 # Built from bw-phone-setup.py by dev/build_tablet.py. Same version as the phone installer.
 # Safe to run again to update.
 import os, subprocess, time, base64
-VERSION = "2026-12-08e"
+VERSION = "2026-12-08f"
 H = os.path.expanduser("~")
 SC = os.path.join(H, ".shortcuts")
 ID = os.path.join(SC, "icons")

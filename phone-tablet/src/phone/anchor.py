@@ -148,15 +148,25 @@ if not resumed:
       except ValueError:
           print("Enter a number, like 250")
 
+POS_FILE = os.path.expanduser("~/.anchor_pos")
+open(HB, "w").close()               # the dashboard shows the alarm as on while it waits for GPS
+open(RADIUS_FILE, "w").write(str(radius_ft))
+if lat is None:
+    open(POS_FILE, "w").write("wait")   # no spot yet, so the old track is not shown
 print("Checking GPS...", flush=True)
 fix = None
-for i in range(4):
+g = nav.read_gps(20)                # a fresh fix the wind alarm already has
+if g and g["acc"] <= MAX_ACC_M:
+    fix = g["lat"], g["lon"], g["acc"]
+for i in range(0 if fix else 4):
+    open(HB, "w").close()
     f = get_fix()
     if f and f[2] <= MAX_ACC_M:
         fix = f
         break
 if lat is None:
     while not fix:
+        open(HB, "w").close()
         f = get_fix()
         if f and f[2] <= MAX_ACC_M:
             fix = f
@@ -175,7 +185,7 @@ print("Anchor at %s %s. Radius %d ft."
       % (ddm(lat, "N", "S"), ddm(lon, "E", "W"), radius_ft), flush=True)
 
 open(RADIUS_FILE, "w").write(str(radius_ft))
-open(os.path.expanduser("~/.anchor_pos"), "w").write("%.7f %.7f" % (lat, lon))   # for the dashboard
+open(POS_FILE, "w").write("%.7f %.7f" % (lat, lon))   # for the dashboard
 save_last(lat, lon, radius_ft)
 boatstatus.session_volume(VOLUME)
 boatstatus.keep_dash_running()
@@ -185,6 +195,7 @@ quiet_until = 0
 rounds = 0
 alarming = False
 max_d = 0
+first_fix = fix
 status("Anchor waiting", "Waiting for GPS. Radius %d ft" % radius_ft)
 
 def check_ack(quiet_until, rounds):
@@ -208,7 +219,10 @@ while True:
             save_last(lat, lon, radius_ft)   # keep the latest radius with the last spot
     except (OSError, ValueError):
         pass
-    fix = get_fix()
+    if first_fix:                    # the startup fix, so distance and swing show right away
+        fix, first_fix = first_fix, None
+    else:
+        fix = get_fix()
     quiet_until, rounds = check_ack(quiet_until, rounds)
     now = time.time()
     reason = None
