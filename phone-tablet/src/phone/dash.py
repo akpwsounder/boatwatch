@@ -315,12 +315,17 @@ def check():
     else:
         add("Network", "ok", "Hotspot on, phone at %s" % ip)
     if running("wind.py"):
-        try:
-            age = time.time() - os.path.getmtime(os.path.join(H, ".wind_status"))
-        except OSError:
-            age = 1e9
-        add("Weather station", "ok" if age < 60 else "fail",
-            "Last reading %d s ago" % age if age < 1e8 else "No readings yet. Tap Fix-IP, check the console is powered and on the hotspot.")
+        # Time of the last reading actually logged from the station. (The wind script's status
+        # file also changes when it starts, so it can look fresh with no station connected.)
+        w = log_rows("wind", ["wind_kt"])
+        age = time.time() - w[-1][0] if w else 1e9
+        if age < 60:
+            add("Weather station", "ok", "Last reading %d s ago" % age)
+        elif age < 1e8:
+            ago = "%d min" % (age // 60) if age < 5400 else "%.1f hours" % (age / 3600)
+            add("Weather station", "fail", "Last reading %s ago. Tap Fix-IP, check the console is powered and on the hotspot." % ago)
+        else:
+            add("Weather station", "fail", "No readings in the last %d hours. Tap Fix-IP, check the console is powered and on the hotspot." % HOURS)
         s = weather.read()
         if s and s.get("baro_mb") is not None and s.get("humidity") is not None:
             add("Pressure and humidity", "ok", "%.1f mb, %.0f°F, humidity %.0f%%%s" % (
