@@ -392,6 +392,7 @@ svg text{fill:var(--mute);font-size:11px}
 .wxgrid span{color:var(--mute);font-size:13px}
 .wxgrid .warn b{color:var(--hov)}
 </style></head><body>
+<div class="ctl" style="display:flex;justify-content:flex-end;margin:8px 12px 0"><button id="bClock" aria-label="Switch between AM/PM and 24-hour times">AM/PM</button></div>
 <header>
  <div class="tile" id="kW"><span>Wind / gust</span><b id="tWind">--</b><span id="tDir">waiting for station</span></div>
  <div class="tile" id="kD"><span>From anchor</span><b id="tDist">--</b><span id="tRad">waiting for GPS</span></div>
@@ -461,7 +462,11 @@ let D = {wind: [], anchor: [], now: 0}, hoverT = null, fetchedAt = Date.now();
 const S = {};
 $('ramp').style.background = 'linear-gradient(90deg,' + RAMP.join(',') + ')';
 const pad = n => String(n).padStart(2, '0');
-const hm = t => { const d = new Date(t * 1000), h = d.getHours(); return (h % 12 || 12) + ':' + pad(d.getMinutes()) + (h < 12 ? ' AM' : ' PM'); };
+// Clock style for every time on the page, remembered on this device (AM/PM unless switched)
+let H24 = false;
+try { H24 = localStorage.getItem('bwClock') === '24'; } catch (e) {}
+const hm = t => { const d = new Date(t * 1000), h = d.getHours();
+  return H24 ? pad(h) + ':' + pad(d.getMinutes()) : (h % 12 || 12) + ':' + pad(d.getMinutes()) + (h < 12 ? ' AM' : ' PM'); };
 const dayhm = t => ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][new Date(t * 1000).getDay()] + ' ' + hm(t);
 const r0 = v => v == null ? '--' : String(Math.round(v));
 const compass = d => ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'][Math.round((((d % 360) + 360) % 360) / 22.5) % 16];
@@ -707,6 +712,12 @@ async function load() {
 }
 const ro = new ResizeObserver(() => drawAll());
 for (const id of ['plot', 'tsW', 'tsD', 'tsP', 'tsT']) ro.observe($(id));
+const clockBtn = () => { $('bClock').textContent = H24 ? '24 h clock' : 'AM/PM clock'; };
+clockBtn();
+$('bClock').onclick = () => {
+  H24 = !H24; try { localStorage.setItem('bwClock', H24 ? '24' : '12'); } catch (e) {}
+  clockBtn(); tiles(); drawAll();
+};
 wxhBtns();
 $('wxhBtns').onclick = e => {
   const b = e.target.closest('[data-h]'); if (!b) return;
@@ -750,7 +761,7 @@ let LAST = null;
 $('bLast').onclick = () => {
   if (!LAST) { msg('No saved anchor spot yet'); return; }
   const typed = parseFloat($('aRad').value), r = typed > 0 ? typed : LAST.radius;
-  const when = new Date(LAST.t * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true});
+  const when = new Date(LAST.t * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: !H24});
   const far = LAST.dist_ft == null ? '' : '\nBoat is ' + LAST.dist_ft + ' ft from it now.';
   if (confirm('Restart the anchor alarm at the last spot?\n' + LAST.text + '\nRadius ' + Math.round(r) + ' ft, set ' + when + '.' + far))
     busy('Starting anchor alarm...', {action: 'anchor_last', r});
