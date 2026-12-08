@@ -8,21 +8,38 @@ This is a homemade aid, not a replacement for good anchoring and keeping a watch
 
 | Folder | What it is |
 |---|---|
-| `phone-tablet/` | `bw-phone-setup.py`, the installer for the phone, and `bw-tablet-setup.py`, the installer for tablets. These are the files to download. `src/` holds the scripts packed inside the phone installer, written out so changes are easy to read (generated; don't edit). |
+| `phone-tablet/` | `bw-phone-setup.py`, the installer for the phone, and `bw-tablet-setup.py`, the installer for tablets. These are the files to download. Both are built from `src/`, so don't edit them by hand. |
+| `phone-tablet/src/` | **The real code.** `phone/` has the phone scripts (wind and anchor alarms, dashboard, GPS and compass, watchdog), `tablet/` the tablet scripts, `icons/` the button icons, `installer.py` what the installer does, and `VERSION` the version number. |
 | `pi/` | **BoatWatch Pi**, the standalone Raspberry Pi version: `bw-pi.py` runs on the Pi, and `bw-pi-link-setup.py` sets up a phone or tablet to follow it. Not yet run on real hardware. |
 | `tools/` | `bw-tool-forecast-check.py`, run on a computer to compare your wind logs with NWS marine forecasts. |
-| `dev/` | `extract.py` regenerates `phone-tablet/src/`, and `build_tablet.py` builds `bw-tablet-setup.py`, both from `bw-phone-setup.py`. Edit only the phone installer, then run both. |
+| `dev/` | `build.py` packs `phone-tablet/src/` into the two installers. After any change in `src/`, run `python dev/build.py`. |
 | `CHANGELOG.md` | Every version and what changed, newest first. |
+
+## Branches: tested and testing
+
+- **main** is the tested version. The install lines below download from main, so this is what everyone gets.
+- **dev** is for testing. Every change goes to dev first, gets tested on the boat, and only then is merged into main.
+
+To try the version being tested, use the same install line with `main` changed to `dev`:
+
+```
+pkill -f 'wind.py|anchor.py|dash.py|watchdog.py'
+yes | pkg upgrade; pkg install -y python termux-api curl && curl -L -o bw-phone-setup.py https://raw.githubusercontent.com/akpwsounder/boatwatch/dev/phone-tablet/bw-phone-setup.py && python bw-phone-setup.py
+```
+
+To go back to the tested version, run the normal install line below.
 
 ## History
 
-Every saved version of every file is its own commit, from the first wind alarm on 2026-12-04 to today. To get an older version on GitHub: open **Commits** (the clock icon above the file list), click the version you want, click **Browse files**, then open the file and download it.
+Every saved version of every file is its own commit, from the first wind alarm on 2026-12-04. To see them, open the [commit list](https://github.com/akpwsounder/boatwatch/commits/main). Click a commit to see what changed, or **Browse files** to download that version. `CHANGELOG.md` says what changed in plain words.
 
-Commit times before 2026-12-08b are approximate; the order is exact. Before the first installer, most of the phone setup was code pasted into Termux rather than downloaded files. Those steps are rebuilt from the code shown in the chat, in `phone-tablet/early/` (widget buttons in `phone-tablet/early/shortcuts/`). They show what the chat said to run, so if a step was skipped or a paste went wrong, the phone may have differed. The rebuilt scripts stay at their last pasted version once the installers (`install_compass.py` and later) take over. From `install_compass.py` on, the history is exact.
+Commit times before 2026-12-08b are approximate; the order is exact. The earliest steps were code pasted into Termux, not downloaded files. They are rebuilt from the chat in `phone-tablet/early/` in those commits, and may differ slightly from what was on the phone. From `install_compass.py` on, the history is exact.
+
+Before 2026-12-08e the installer was called `boatwatch_setup.py`, and the Pi and tool files had other names. Before 2026-12-08g the code lived inside the installer and `src/` was a copy written out from it.
 
 ## Names
 
-Every file starts with `bw-` and the device it runs on: `bw-phone-…`, `bw-tablet-…`, `bw-pi-…`, or `bw-tool-…` for a computer. Before 2026-12-08e the installer was called `boatwatch_setup.py`, and the Pi and tool files had other names; the history follows each file across the rename.
+Every file people download starts with `bw-` and the device it runs on: `bw-phone-…`, `bw-tablet-…`, `bw-pi-…`, or `bw-tool-…` for a computer.
 
 ## Installing and updating
 

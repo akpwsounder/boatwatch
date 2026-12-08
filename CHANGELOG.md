@@ -2,14 +2,15 @@
 
 Every saved version of every BoatWatch file, newest first. Updated with every change.
 
-- **Phone and tablet:** `phone-tablet/bw-phone-setup.py` and `phone-tablet/bw-tablet-setup.py` (called `boatwatch_setup.py` before 2026-12-08e), the installers you download. Before it existed, the phone was set up with the separate files in `phone-tablet/early/`.
+- **Phone and tablet:** `phone-tablet/bw-phone-setup.py` and `phone-tablet/bw-tablet-setup.py` (called `boatwatch_setup.py` before 2026-12-08e), the installers you download, built from the code in `phone-tablet/src/` (from 2026-12-08g). Before it existed, the phone was set up with the separate files in `phone-tablet/early/`.
 - **Pi:** `pi/bw-pi.py` runs on the Raspberry Pi; `pi/bw-pi-link-setup.py` sets up a phone or tablet to follow it (called `boatwatch.py` and `boatwatch_link_setup.py` before the rename).
 - **Tools:** `tools/bw-tool-forecast-check.py` runs on a computer (called `wind_vs_forecast.py` before the rename).
 
-Each row is one commit. Dates before 2026-12-08b are approximate; the order is exact.
+Each row is one commit. Rows marked (testing) are on the dev branch and not yet in the main install. Dates before 2026-12-08b are approximate; the order is exact.
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-08 | Phone and tablet | 2026-12-08g (testing) | **Code is now kept as normal files.** `phone-tablet/src/` is the real code (scripts, icons, installer steps and version), and `dev/build.py` packs it into both installers. Before, the code lived inside the installer as long text strings. Tested to install exactly the same files as 08f. No change to how anything works. GitHub tidy-up: README sections for the main and dev branches, shorter history notes, old build scripts removed. |
 | 2026-12-08 | Docs | README | **Install steps** on GitHub now start with the stop line, then the GitHub install line, and the same steps cover a first install and every update, with what to expect and what to do after. |
 | 2026-12-08 | Phone and tablet | 2026-12-08f | **Anchor here shows distance and swing right away:** distance, farthest swing and the GPS age now show as soon as the first fix arrives. The startup fix is logged right away, a fresh fix from the wind alarm is used if there is one, and the old anchor track is no longer shown while waiting. When Android leaves a GPS request unanswered, a last known fix under 30 seconds old is used. The radius shows right away. |
 | 2026-12-08 | Pi | bw-pi.py 8, bw-pi-link-setup.py 3 | **Named BoatWatch Pi** so it isn't confused with the phone version: dashboard title, shore radio messages, phone and tablet alerts ("BoatWatch Pi alarm") and the Wi-Fi name in the link's instructions (`BoatWatch-Pi`). Settings move to `~/bw-pi/settings.json`, matching the build guide's new `~/bw-pi` folder. |
