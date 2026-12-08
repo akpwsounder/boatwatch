@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-07 | Phone and tablet | 2026-12-07e | **Tablet-Dashboard finds the phone:** checks the saved phone address, scans the network if it no longer works, and shows a message if it still can't find the phone. |
 | 2026-12-07 | Phone and tablet | 2026-12-07d | **House Wi-Fi mode:** on the house Wi-Fi, the bow is taken as 90° and the compass is ignored, GPS speed and course are set to zero, and logs mark these readings (`heading_src` = 3). Set it under Setup and tools with **Use current Wi-Fi**. |
 | 2026-12-07 | Phone and tablet | 2026-12-07c (rebuild) | Same version number, rebuilt with **Fix-IP for the home Wi-Fi**: uses the hotspot address when the hotspot is on, otherwise the phone's Wi-Fi address. Fix-IP was the only change. |
 | 2026-12-07 | Phone and tablet | 2026-12-07c | **Anchor alarm box** at the top of the anchor section: ON (radius, coordinates in chartplotter format, distance and time), SOUNDING (with the reason) or OFF. |
