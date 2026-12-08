@@ -3,7 +3,7 @@
 # Built from phone-tablet/src/ by dev/build.py. Same version as the phone installer.
 # Safe to run again to update.
 import os, subprocess, time, base64
-VERSION = '2026-12-08g'
+VERSION = '2026-12-08h'
 H = os.path.expanduser("~")
 SC = os.path.join(H, ".shortcuts")
 ID = os.path.join(SC, "icons")

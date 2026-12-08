@@ -1,4 +1,4 @@
-import http.server, json, os, glob, csv, time, sys, subprocess, urllib.parse
+import http.server, json, os, glob, csv, time, sys, subprocess, urllib.parse, threading
 sys.path.insert(0, os.path.expanduser("~"))
 import boatlog, nav, weather
 
@@ -35,6 +35,64 @@ def read_rows(kind, cols, newest_only=False, since=None):
     rows.sort(key=lambda x: x[0])
     return rows
 
+# The dashboard asks for data every 5 seconds from every screen showing it. Reading 12 hours
+# of logs each time kept the phone busy all night, so each log file is read once, then only
+# the lines added since the last read.
+_logs = {}                  # (file, columns) -> {"pos": bytes read, "idx": column positions, "rows": [...]}
+_log_lock = threading.Lock()
+
+def log_rows(kind, cols, after=None):
+    """Rows from the last HOURS of `kind` logs: [unix, col1, col2, ...], oldest first.
+    With `after`, only rows logged after that unix time."""
+    cutoff = time.time() - HOURS * 3600
+    cols = tuple(cols)
+    out, seen = [], set()
+    with _log_lock:
+        for p in glob.glob(os.path.join(boatlog._dir(), kind + "_*.csv")):
+            try:
+                st = os.stat(p)
+            except OSError:
+                continue
+            if st.st_mtime < cutoff:
+                continue
+            key = (p, cols)
+            seen.add(key)
+            c = _logs.get(key)
+            if c is None or st.st_size < c["pos"]:       # new file, or a file that was replaced
+                c = _logs[key] = {"pos": 0, "idx": None, "rows": []}
+            if st.st_size > c["pos"]:
+                try:
+                    with open(p, "rb") as f:
+                        f.seek(c["pos"])
+                        chunk = f.read()
+                except OSError:
+                    chunk = b""
+                end = chunk.rfind(b"\n") + 1           # a line still being written waits for the next read
+                c["pos"] += end
+                for r in csv.reader(chunk[:end].decode("utf-8", "replace").splitlines()):
+                    if c["idx"] is None:                 # first line is the header
+                        c["idx"] = [r.index(n) if n in r else None for n in ("unix",) + cols]
+                        continue
+                    row = []
+                    for i in c["idx"]:
+                        try:
+                            row.append(float(r[i]))
+                        except (TypeError, ValueError, IndexError):
+                            row.append(None)
+                    if row[0] is None:
+                        continue
+                    row[0] = int(row[0])
+                    c["rows"].append(row)
+            rows = c["rows"]
+            if rows and rows[0][0] < cutoff:
+                rows = c["rows"] = [r for r in rows if r[0] >= cutoff]
+            out.extend(rows if after is None else [r for r in rows if r[0] > after])
+        for key in [k for k in _logs if k[1] == cols and k not in seen
+                    and os.path.basename(k[0]).startswith(kind + "_")]:
+            del _logs[key]                               # file is now older than HOURS
+    out.sort(key=lambda x: x[0])
+    return out
+
 H = os.path.expanduser("~")
 ALARM_FILES = {"Wind": ".alarm_wind", "Anchor": ".alarm_anchor", "Watchdog": ".alarm_watchdog"}
 
@@ -44,8 +102,16 @@ def readf(name):
     except OSError:
         return None
 
+_running = {}
+
 def running(name):
-    return subprocess.run(["pgrep", "-f", name], capture_output=True).returncode == 0
+    """Whether a script is running. Checked at most every 3 seconds, since every screen
+    showing the dashboard asks for the status every 5 seconds."""
+    t, r = _running.get(name, (0, None))
+    if time.time() - t > 3:
+        r = subprocess.run(["pgrep", "-f", name], capture_output=True).returncode == 0
+        _running[name] = (time.time(), r)
+    return r
 
 def status():
     alarms = {k: readf(f) for k, f in ALARM_FILES.items() if readf(f)}
@@ -335,18 +401,27 @@ def control(f):
         return "Wind alarm stopped" if a == "stop_wind" else "Anchor alarm stopped"
     return "Unknown action"
 
-def data(wxh=HOURS):
+WIND_COLS = ["wind_kt", "gust_kt", "wind_dir", "true_dir", "true_kt", "true_gust_kt", "sog_kt", "heading_src", "heading_true"]
+ANCHOR_COLS = ["lat", "lon", "accuracy_ft", "dist_ft", "anchor_lat", "anchor_lon", "radius_ft"]
+
+def data(wxh=HOURS, after_w=None, after_a=None, wx_t=None):
     # Every chart covers the last HOURS across all log files, so trends carry through
     # stops, restarts and Monitor. The page picks out the current anchor spot for the swing plot.
-    anchor = read_rows("anchor", ["lat", "lon", "accuracy_ft", "dist_ft",
-                                  "anchor_lat", "anchor_lon", "radius_ft"])
+    # A page that already has the data sends the time of its newest rows (after_w, after_a)
+    # and gets only what is new; it sends wx_t to skip weather rows it already has.
+    live = anchor_on()
+    pos = anchor_pos() if live else None
+    wx_t2, wx = wx_rows(wxh)
     return {
         "now": int(time.time()),
-        "wind": read_rows("wind", ["wind_kt", "gust_kt", "wind_dir", "true_dir", "true_kt", "true_gust_kt", "sog_kt", "heading_src", "heading_true"]),
-        "anchor": anchor,
-        "anchor_live": anchor_on(),
-        "anchor_at": [anchor_pos()[k] for k in ("lat", "lon")] if anchor_on() and anchor_pos() else None,
-        "wx": wx_rows(wxh),
+        "hours": HOURS,
+        "full": after_w is None,
+        "wind": log_rows("wind", WIND_COLS, after_w),
+        "anchor": log_rows("anchor", ANCHOR_COLS, after_a),
+        "anchor_live": live,
+        "anchor_at": [pos["lat"], pos["lon"]] if pos else None,
+        "wx": None if wx_t == wx_t2 else wx,
+        "wx_t": wx_t2,
         "wx_step": WX_STEP.get(wxh, WX_STEP[HOURS]),
     }
 
@@ -359,7 +434,7 @@ def wx_rows(hours=HOURS):
     c = _wx.get(hours)
     if not c or time.time() - c[0] > 60:
         c = _wx[hours] = (time.time(), weather.chart_rows(hours, WX_STEP[hours]))
-    return c[1]
+    return "%d-%d" % (hours, c[0]), c[1]
 
 PAGE = r'''<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -758,12 +833,29 @@ function wxhBtns() {
   document.querySelectorAll('#wxhBtns [data-h]').forEach(b => b.classList.toggle('on', +b.dataset.h === WXH));
   document.querySelectorAll('.wxh').forEach(e => { e.textContent = WXH; });
 }
+// The first load gets the last 12 hours. After that the page asks only for rows newer than
+// the ones it has, and redraws only when something changed (or once a minute, as old rows age out).
+let haveData = false, drawnAt = 0;
 async function load() {
   try {
-    const r = await fetch('/data?wxh=' + WXH, {cache: 'no-store'});
-    D = await r.json(); fetchedAt = Date.now();
+    const last = rows => rows.length ? rows[rows.length - 1][0] : 0;
+    let url = '/data?wxh=' + WXH;
+    if (haveData) url += '&after_w=' + last(D.wind) + '&after_a=' + last(D.anchor) + '&wx_t=' + encodeURIComponent(D.wx_t || '');
+    const r = await fetch(url, {cache: 'no-store'});
+    const N = await r.json(); fetchedAt = Date.now();
     fails = 0; downSince = null;
-    tiles(); drawAll();
+    let changed = N.full || N.wind.length || N.anchor.length || N.wx
+      || N.anchor_live !== D.anchor_live || JSON.stringify(N.anchor_at) !== JSON.stringify(D.anchor_at);
+    if (N.full) D = N;
+    else {
+      const keep = N.now - N.hours * 3600, recent = r => r[0] >= keep;
+      const wind = D.wind.filter(recent).concat(N.wind), anchor = D.anchor.filter(recent).concat(N.anchor);
+      const wx = N.wx || D.wx;
+      D = Object.assign(N, {wind, anchor, wx});
+    }
+    haveData = true;
+    if (changed || Date.now() - drawnAt > 60000) { tiles(); drawAll(); drawnAt = Date.now(); }
+    else ages();
   } catch (e) {
     fails++;
     if (fails >= 2 && !downSince) downSince = fetchedAt / 1000;   // last time it answered
@@ -1108,11 +1200,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             ctype = "application/json"
         elif self.path.startswith("/data"):
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-            try:
-                wxh = int(q.get("wxh", [HOURS])[0])
-            except ValueError:
-                wxh = HOURS
-            body = json.dumps(data(wxh), separators=(",", ":")).encode()
+            def qnum(k, default=None):
+                try:
+                    return int(q[k][0])
+                except (KeyError, ValueError):
+                    return default
+            body = json.dumps(data(qnum("wxh", HOURS), qnum("after_w"), qnum("after_a"),
+                                   q.get("wx_t", [None])[0]), separators=(",", ":")).encode()
             ctype = "application/json"
         else:
             body = PAGE.encode()
