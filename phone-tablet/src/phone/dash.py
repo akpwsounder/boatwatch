@@ -769,6 +769,30 @@ function anchorInfo(st) {
   const la = D.anchor[D.anchor.length - 1];
   if (la && la[4] != null) div('adist', 'Boat ' + r0(la[4]) + ' ft from the anchor, updated ' + hm(la[0]));
 }
+// 3-hour pressure change (mb) to a plain-language outlook. Falls first, then rises.
+const PRESS_LEVELS = [
+  [-6,   'Falling very fast. Gale or storm possible within hours. Add scope or move to shelter'],
+  [-4,   'Falling fast. Strong wind likely in 6 to 12 h. Check scope and your swing room'],
+  [-3,   'Falling steadily. A low or front is coming. Wind likely to build within 12 h'],
+  [-1.5, 'Falling. Weather changing. Wind may build in 12 to 24 h. Check the forecast'],
+  [-0.5, 'Falling slowly. Small change for now. Watch the trend'],
+  [0.5,  'Steady. Current weather likely to hold'],
+  [1.5,  'Rising slowly. Settling, often improving'],
+  [4,    'Rising. Clearing behind a front. Wind may shift and stay gusty for a while'],
+  [1e9,  'Rising fast. Front just passed. Strong gusts and a wind shift are common'],
+];
+function pressText(c, c1) {
+  let txt = PRESS_LEVELS[PRESS_LEVELS.length - 1][1];
+  for (const [lim, t] of PRESS_LEVELS) if (c < 0 ? c <= lim : c < lim) { txt = t; break; }
+  const sg = v => (v > 0 ? '+' : '') + v.toFixed(1);
+  let head = sg(c) + ' mb in 3 h';
+  if (c1 != null) {
+    head += ', ' + sg(c1) + ' last hour';
+    // last hour running ahead of the 3-hour pace, in the same direction
+    if (Math.abs(c) >= 0.5 && Math.sign(c1) === Math.sign(c) && Math.abs(c1) * 3 >= Math.abs(c) + 1.5) head += ', speeding up';
+  }
+  return head + '. ' + txt + '.';
+}
 function weatherTiles(wx) {
   const adv = wx ? wx.advisories : [];
   $('wxBanner').hidden = !adv.length;
@@ -782,9 +806,7 @@ function weatherTiles(wx) {
   const kinds = new Set(adv.map(a => a[1]));
   set('wP', wx.baro_mb.toFixed(1) + ' mb');
   const c = wx.change_3h;
-  set('wPt', c == null ? (wx.baro_mb / 33.8639).toFixed(2) + ' inHg. Trend after 3 h of readings'
-    : (c > 0 ? '+' : '') + c.toFixed(1) + ' mb in 3 h, ' +
-      (Math.abs(c) < 1 ? 'steady' : (c < 0 ? 'falling' : 'rising') + (Math.abs(c) >= 4 ? ' fast' : '')));
+  set('wPt', c == null ? (wx.baro_mb / 33.8639).toFixed(2) + ' inHg. Trend after 3 h of readings' : pressText(c, wx.change_1h));
   $('kP').classList.toggle('warn', kinds.has('pressure'));
   set('wT', wx.temp_f == null ? '--' : r0(wx.temp_f) + ' / ' + r0(wx.dew_f) + '°F');
   set('wTs', wx.spread_f == null ? '' : 'spread ' + wx.spread_f.toFixed(1) + '°F' + (wx.spread_f <= 4 ? ', fog possible' : ''));
@@ -881,6 +903,7 @@ html{scroll-padding-top:10px}
 <li><b>Pressure rising 4 mb or more in 3 hours</b>: a front has often just passed. Expect gusty wind and a wind shift.</li>
 <li><b>Fog</b>: when air temperature gets within 4°F of the dew point and is closing, in wind under 10 kt. Within 2°F with humidity 97% or more: fog or drizzle likely. Humidity sensors are slow near 100%, so treat it as a hint.</li>
 <li><b>Freezing spray</b>: air 28°F or colder with sustained wind of 17 kt or more. Also spoken once.</li>
+<li><b>Pressure tile</b>, change over 3 hours: under 0.5 mb steady. Falling 0.5 to 1.5 slowly, 1.5 to 3 falling (wind may build in 12 to 24 h), 3 to 4 steadily (wind likely within 12 h), 4 to 6 fast (strong wind in 6 to 12 h), 6 or more very fast (gale possible). Rising 0.5 to 1.5 slowly (settling), 1.5 to 4 rising (clearing, gusty shift), 4 or more fast (strong gusts behind a front). "Speeding up" means the last hour fell or rose faster than the 3-hour pace. The number itself matters less than the change: 1013 mb is average, the 990s or lower is a deep low.</li>
 <li>The pressure trend needs 3 hours of readings, from the wind alarm or Monitor. Each advisory sounds at most once an hour. Change the levels at the top of <code>weather.py</code>.</li>
 </ul></section>
 
@@ -997,5 +1020,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+if not running("wind.py"):   # always open with readings: start Monitor if no wind alarm is running
+    try:
+        start_wind("monitor")
+        print("Started Monitor (readings, no wind alarm)", flush=True)
+    except Exception as e:
+        print("Could not start Monitor:", e, flush=True)
 print("Dashboard at http://localhost:%d" % PORT, flush=True)
 http.server.ThreadingHTTPServer(("", PORT), Handler).serve_forever()
