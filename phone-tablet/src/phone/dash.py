@@ -501,12 +501,13 @@ function zoomBtns() {
   $('zFit').classList.toggle('on', ZM.fit === 'track');
   $('zTxt').textContent = (ZM.fit === 'track' ? 'Track' : 'Circle') + (ZM.mult === 1 ? '' : ', ' + (ZM.mult > 1 ? ZM.mult + 'x in' : (1 / ZM.mult) + 'x out'));
 }
-// Rows logged at the latest anchor spot (within 50 ft), so a restart at the same spot continues the track.
+// Rows logged at exactly the latest anchor position (within 3 ft, rounding only), so a restart with
+// Anchor at last spot continues the track, and any new Anchor-Set starts a fresh one.
 function spotRows() {
   const A = D.anchor, n = A.length;
   if (!n) return [];
   const L = A[n - 1], k = Math.cos(L[5] * Math.PI / 180) * FTDEG;
-  return A.filter(r => r[5] != null && Math.hypot((r[6] - L[6]) * k, (r[5] - L[5]) * FTDEG) <= 50);
+  return A.filter(r => r[5] != null && Math.hypot((r[6] - L[6]) * k, (r[5] - L[5]) * FTDEG) <= 3);
 }
 function drawPlot() {
   const s = $('plot'), W = s.clientWidth, H = s.clientHeight;
