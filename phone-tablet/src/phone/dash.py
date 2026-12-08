@@ -391,7 +391,7 @@ svg text{fill:var(--mute);font-size:11px}
 <header>
  <div class="tile" id="kW"><span>Wind / gust</span><b id="tWind">--</b><span id="tDir">waiting for station</span></div>
  <div class="tile" id="kD"><span>From anchor</span><b id="tDist">--</b><span id="tRad">waiting for GPS</span></div>
- <div class="tile"><span>Max gust, 12 h</span><b id="tMaxG">--</b><span id="tMaxGt"></span></div>
+ <div class="tile"><span>Max gust</span><b id="tMaxG">--</b><span id="tMaxGt"></span></div>
  <div class="tile"><span>Farthest swing</span><b id="tMaxD">--</b><span id="tMaxDt"></span></div>
  <div class="tile" id="kA"><span>Last update</span><b id="tAge">--</b><span id="tAgeSub"></span></div>
 </header>
@@ -636,8 +636,11 @@ function tiles() {
     $('tDir').textContent = lw[3] == null ? '' : td != null
       ? `from ${compass(td)} (${trueSrc(lw)} ${Math.round(td)}°), ${relText(lw[3])}` + (lw[7] != null && lw[7] >= 0.7 ? `. True ${r0(lw[5])} / ${r0(lw[6])} kt at ${lw[7].toFixed(1)} kt` : '')
       : relText(lw[3]) + ' (true direction needs swing)';
-    let m = null; for (const r of D.wind) if (r[2] != null && (!m || r[2] > m[2])) m = r;
-    if (m) { $('tMaxG').textContent = `${r0(m[2])} kt`; $('tMaxGt').textContent = 'at ' + hm(m[0]); }
+    // Since the current anchor spot was set, like Farthest swing. No anchoring in 12 h: the whole 12 h.
+    const sp = spotRows(), t0 = sp.length ? sp[0][0] : 0;
+    let m = null; for (const r of D.wind) if (r[0] >= t0 && r[2] != null && (!m || r[2] > m[2])) m = r;
+    $('tMaxG').textContent = m ? `${r0(m[2])} kt` : '--';
+    $('tMaxGt').textContent = m ? 'at ' + hm(m[0]) + (sp.length ? ', since anchoring' : ', last 12 h') : '';
   }
   if (la && !D.anchor_live) {
     $('tDist').textContent = '--'; $('tRad').textContent = 'anchor alarm off'; $('kD').classList.remove('warn');
