@@ -1,17 +1,13 @@
 import os, glob, csv, json, math, time
-import boatlog
+import boatlog, settings
 
 # Weather advisories from the WS3900's pressure, temperature, humidity and rain readings.
 # These are heads-ups, not alarms: they show on the dashboard and as a phone notification.
 # Set any threshold to None to turn that advisory off.
-PRESS_FALL_MB = 4.0        # falling this much in 3 hours: strong wind likely
-PRESS_FALL_FAST_MB = 6.0   # falling this much in 3 hours: gale or storm possible
-PRESS_RISE_MB = 4.0        # rising this much in 3 hours: gusty wind often follows a front
+# Pressure and freezing spray levels are in settings.py, changeable from the dashboard.
 FOG_SPREAD_F = 4.0         # temperature minus dew point at or below this, and shrinking: fog possible
 FOG_LIKELY_SPREAD_F = 2.0  # spread at or below this with humidity 97%+: fog or drizzle likely
 FOG_MAX_WIND_KT = 10.0     # fog advisories only in lighter wind than this
-SPRAY_TEMP_F = 28.0        # freezing spray possible at or below this air temperature...
-SPRAY_WIND_KT = 17.0       # ...with sustained wind at or above this
 CABIN_LOW_F = None         # cabin (console) temperature warning, like 35.0; None = off
 
 MB_PER_INHG = 33.8639
@@ -85,11 +81,11 @@ def analyze(rows, now=None):
 
     adv = []   # [key, kind, text]
     if ch3 is not None:
-        if PRESS_FALL_FAST_MB and ch3 <= -PRESS_FALL_FAST_MB:
+        if ch3 <= -settings.get("press_fall_fast_mb"):
             adv.append(["press_fall2", "pressure", "Pressure falling very fast, %.1f mb in 3 h. Gale or storm possible." % -ch3])
-        elif PRESS_FALL_MB and ch3 <= -PRESS_FALL_MB:
+        elif ch3 <= -settings.get("press_fall_mb"):
             adv.append(["press_fall", "pressure", "Pressure falling fast, %.1f mb in 3 h. Strong wind likely in the next 6 to 12 h." % -ch3])
-        elif PRESS_RISE_MB and ch3 >= PRESS_RISE_MB:
+        elif ch3 >= settings.get("press_rise_mb"):
             adv.append(["press_rise", "pressure", "Pressure rising fast, +%.1f mb in 3 h. Gusty wind often follows a front." % ch3])
     calm = wind is None or wind < FOG_MAX_WIND_KT
     if spread is not None and calm:
@@ -97,7 +93,7 @@ def analyze(rows, now=None):
             adv.append(["fog2", "fog", "Fog or drizzle likely. Air %.0f°F, dew point %.0f°F, humidity %.0f%%." % (temp, dew, rh)])
         elif FOG_SPREAD_F and spread <= FOG_SPREAD_F and spread_1h is not None and spread < spread_1h - 0.5:
             adv.append(["fog", "fog", "Fog possible. Temperature is %.0f°F above the dew point and closing." % spread])
-    if SPRAY_TEMP_F is not None and temp is not None and wind is not None and temp <= SPRAY_TEMP_F and wind >= SPRAY_WIND_KT:
+    if temp is not None and wind is not None and temp <= settings.get("spray_temp_f") and wind >= settings.get("spray_wind_kt"):
         adv.append(["spray", "spray", "Freezing spray possible. Air %.0f°F, wind %.0f kt." % (temp, wind)])
     if CABIN_LOW_F is not None and t_in is not None and t_in <= CABIN_LOW_F:
         adv.append(["cabin", "cabin", "Cabin (console) temperature %.0f°F. Water lines could freeze." % t_in])

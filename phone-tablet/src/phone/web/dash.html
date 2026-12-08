@@ -1,0 +1,86 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BoatWatch</title>
+<link rel="stylesheet" href="/web/dash.css"></head><body>
+<section class="top ctl">
+ <div class="toprow"><div class="tile" id="kA" style="flex:1"><span>Last update</span><b id="tAge">--</b><span id="tAgeSub"></span></div>
+  <div class="topbtns"><button id="bClock" aria-label="Switch between AM/PM and 24-hour times">AM/PM</button><button class="stop" id="bStopAll">Stop all alarms</button></div></div>
+ <div id="stopAsk" class="stopask" hidden><span>Stop the wind and anchor alarms?</span>
+  <div class="row"><button class="stopyes" id="bStopYes">Yes, stop all</button><button id="bStopNo">Cancel</button></div></div>
+ <div class="ctlmsg" aria-live="polite"></div>
+ <div id="banner" class="banner" hidden></div>
+ <div id="wxBanner" class="wxban" hidden></div>
+ <button id="bSil" class="big">Silence all alarms</button>
+</section>
+<main>
+<section class="card grp g-wind">
+ <h1 class="gh">Wind</h1>
+ <div class="tiles">
+ <div class="tile" id="kW"><span>Wind / gust</span><b id="tWind">--</b><span id="tDir">waiting for station</span></div>
+ <div class="tile"><span>Max gust</span><b id="tMaxG">--</b><span id="tMaxGt"></span></div>
+ </div>
+ <div class="ctl in">
+ <h2>Wind alarm <span id="curLim"></span></h2>
+ <div class="row" id="windBtns"></div>
+ <div class="row"><input id="ig" inputmode="decimal" placeholder="gust"><input id="is" inputmode="decimal" placeholder="sustained"><button id="bWind">Set</button></div>
+ <div class="ctlmsg" aria-live="polite"></div>
+ </div>
+  <h2>Wind and gust, kt, last 12 h</h2><div class="ts"><svg class="f" id="tsW"></svg></div>
+  <div class="legend" style="margin-top:-4px"><span><span class="sw" style="background:var(--gust)"></span>gust</span><span><span class="sw" style="background:var(--wind)"></span>sustained</span></div>
+</section>
+<section class="card grp g-anchor">
+ <h1 class="gh">Anchor</h1>
+ <div class="tiles">
+ <div class="tile" id="kD"><span>From anchor</span><b id="tDist">--</b><span id="tRad">waiting for GPS</span></div>
+ <div class="tile"><span>Farthest swing</span><b id="tMaxD">--</b><span id="tMaxDt"></span></div>
+ </div>
+ <div class="ctl in">
+ <div id="anchorInfo" class="ainfo"></div>
+ <h2>Set anchor</h2>
+ <div class="row"><input id="aRad" inputmode="decimal" placeholder="radius ft"><button id="bHere">Anchor here</button></div>
+ <div class="row"><input id="aPos" style="width:230px" placeholder="60 40.195 N 148 2.935 W"><button id="bPos">Anchor at position</button></div>
+ <div class="row" id="lastRow" hidden><button id="bLast">Anchor at last spot</button><span id="lastTxt" style="color:var(--mute);font-size:14px"></span></div>
+ <h2>Anchor radius <span id="curRad"></span></h2>
+ <div class="row"><button data-d="-5">−5 ft</button><button data-d="5">+5 ft</button><button id="bFit">Fit to boat +25</button><input id="ir" inputmode="decimal" placeholder="ft"><button id="bRad">Set</button><button class="stop" id="bStopA">Stop anchor alarm</button></div>
+ <div class="ctlmsg" aria-live="polite"></div>
+ </div>
+  <h2>Swing track, colored by gust, north up</h2>
+  <div class="ctl row" style="margin:0 0 6px;align-items:center"><button id="zFit">Fit track</button><button id="zOut" aria-label="Zoom out">−</button><button id="zIn" aria-label="Zoom in">+</button><span id="zTxt" style="color:var(--mute);font-size:14px"></span></div>
+  <div class="plot"><svg class="f" id="plot"></svg></div>
+  <div class="legend"><span>Gust 0</span><div class="ramp" id="ramp"></div><span>25+ kt</span><span><span class="sw" style="background:var(--alarm)"></span>alarm radius</span></div>
+  <div id="readout">Tap or drag on a chart to see any moment of the night.</div>
+  <h2>Distance from anchor, ft, last 12 h</h2><div class="ts"><svg class="f" id="tsD"></svg></div>
+</section>
+<section class="card grp g-wx"><h1 class="gh">Weather</h1>
+  <div class="wxgrid">
+   <div id="kP"><span>Pressure</span><b id="wP">--</b><span id="wPt">waiting for station</span></div>
+   <div id="kT"><span>Air / dew point</span><b id="wT">--</b><span id="wTs"></span></div>
+   <div><span>Humidity</span><b id="wH">--</b><span id="wR"></span></div>
+   <div id="kC"><span>Cabin (console)</span><b id="wC">--</b><span id="wCh"></span></div>
+  </div>
+  <div class="ctl row" id="wxhBtns" style="margin:8px 0 2px;align-items:center"><span style="color:var(--mute);font-size:14px">Weather charts:</span><button data-h="12">12 h</button><button data-h="24">24 h</button><button data-h="48">48 h</button></div>
+  <h2>Pressure, mb, last <span class="wxh">12</span> h</h2><div class="ts"><svg class="f" id="tsP"></svg></div>
+  <h2>Air and dew point, °F, last <span class="wxh">12</span> h</h2><div class="ts"><svg class="f" id="tsT"></svg></div>
+  <div class="legend" style="margin-top:-4px"><span><span class="sw" style="background:var(--ink)"></span>air</span><span><span class="sw" style="background:var(--gust)"></span>dew point</span><span>Lines close together: fog likely</span></div>
+ </section>
+<section class="card grp g-tools ctl in">
+ <details><summary style="min-height:44px;line-height:44px;cursor:pointer;color:var(--mute)">Setup and tools</summary>
+  <div class="ctlmsg" aria-live="polite"></div>
+  <div class="row"><button id="bFix">Fix-IP</button><button id="bBak">Backup</button><button id="bTest">Test alarm</button></div>
+  <h2>Calibrate compass <span id="curCal"></span></h2>
+  <div class="row"><input id="cTrue" inputmode="decimal" placeholder="bow °T"><button id="bCalT">Calibrate</button><button id="bCalG">Use GPS course</button></div>
+  <h2>House Wi-Fi <span id="curHouse"></span></h2>
+  <div class="row"><button id="bHouse">Use current Wi-Fi</button><button id="bHouseX">Clear</button></div>
+  <details class="setwrap"><summary>Settings</summary>
+  <p class="sethint">Alarm timing, volume, compass and weather advisory levels. Changes take effect within a few seconds, no reinstall needed.</p>
+  <div id="setBox"></div>
+  <div class="row"><button id="bSetSave">Save settings</button><button id="bSetReset">Reset all to defaults</button></div>
+  </details>
+  <h2>System check</h2>
+  <div class="row"><button id="bChk">Run system check</button></div>
+  <div id="chk"></div>
+ </details>
+ <p style="margin:6px 4px 2px;font-size:14px"><a href="/help" style="color:#7cc4ff">Guide and checklists</a></p>
+</section>
+</main>
+<script src="/web/dash.js"></script></body></html>

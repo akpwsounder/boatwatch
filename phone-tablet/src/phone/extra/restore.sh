@@ -17,7 +17,7 @@ pkg install -y python termux-api procps
 echo "== 3/4 Restoring scripts and buttons =="
 if ls ~/*.py >/dev/null 2>&1; then
   old=~/before_restore_$(date +%Y%m%d_%H%M%S).tar.gz
-  (cd ~ && tar -czf "$old" *.py .shortcuts 2>/dev/null)
+  (cd ~ && tar -czf "$old" *.py .shortcuts bw-web .bw_settings.json 2>/dev/null)
   echo "Your previous files were saved to $old"
 fi
 tar -xzf "$f" -C ~

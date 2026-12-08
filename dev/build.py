@@ -6,6 +6,8 @@ phone-tablet/src/ is the real code. Edit the files there:
     src/VERSION              the version number, like 2026-12-08g
     src/installer.py         what the installer does (copies scripts, makes buttons)
     src/phone/*.py           the phone scripts (alarms, dashboard, ...)
+    src/phone/settings.py    every adjustable setting, with its default and range
+    src/phone/web/           the dashboard page (dash.html, dash.css, dash.js) and guide (help.html)
     src/phone/extra/         restore.sh and RESTORE.txt
     src/tablet/*.py          the tablet scripts
     src/icons/*.png          the home screen button icons
@@ -49,6 +51,7 @@ DATA = {
     "VERSION": VERSION,
     "FILES": files_in("phone", "*.py"),
     "EXTRA": files_in(os.path.join("phone", "extra")),
+    "WEB": files_in(os.path.join("phone", "web")),
     "TABLET": read("tablet", "tablet_watch.py"),
     "TABLET_DASH": read("tablet", "tablet_dash.py"),
     "ICONS": icons(),

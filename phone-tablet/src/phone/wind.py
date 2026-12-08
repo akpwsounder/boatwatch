@@ -1,5 +1,5 @@
 import http.server, urllib.parse, threading, time, os, sys
-import boatstatus, boatlog, nav, weather
+import boatstatus, boatlog, nav, weather, settings
 from boatstatus import run
 
 MONITOR = len(sys.argv) > 1 and sys.argv[1] == "monitor"   # readings and dashboard only, no alarms
@@ -22,11 +22,7 @@ def read_limits():
         LIMITS = "Alarm at %g/%g" % (g, s)
         print("Limits changed: %g kt gust, %g kt sustained" % (g, s), flush=True)
 PORT = 8080
-VOLUME = 10        # alarm volume, 0 to 15
-ALARM_ROUNDS = 6   # rounds per alarm burst, about 10 seconds each
-REPEAT_MIN = 5     # pause between bursts while still windy
-SNOOZE_MIN = 15    # quiet time after you tap Silence
-STALE_MIN = 5      # alarm if the station stops sending data
+# Alarm timing and volume are in settings.py, changeable from the dashboard (Setup and tools > Settings).
 ACK = os.path.expanduser("~/wind_ack")
 HB = os.path.expanduser("~/.hb_wind")      # heartbeat for the watchdog
 STATE = os.path.expanduser("~/.alarm_wind")  # sounding alarm, for dashboard and tablet
@@ -111,16 +107,16 @@ def alarm_loop():
         if os.path.exists(ACK):
             os.remove(ACK)
             boatstatus.alarm_state(STATE, None)
-            quiet_until = time.time() + SNOOZE_MIN * 60
+            quiet_until = time.time() + settings.get("wind_snooze_min") * 60
             rounds = 0
             run("termux-notification-remove", "windalarm")
-            print("Silenced for %d minutes" % SNOOZE_MIN, flush=True)
+            print("Silenced for %d minutes" % settings.get("wind_snooze_min"), flush=True)
             continue
         with lock:
             gust, wind, last = state["gust"], state["wind"], state["last"]
         reasons = []
         if last is not None and not MONITOR:
-            if time.time() - last > STALE_MIN * 60:
+            if time.time() - last > settings.get("wind_stale_min") * 60:
                 reasons.append("No data from weather station")
             else:
                 if gust is not None and gust >= GUST_KT:
@@ -141,15 +137,14 @@ def alarm_loop():
         alarming = True
         boatstatus.sound_alarm("windalarm", "WIND ALARM", "Wind alarm.", reason, ACK, rounds == 0)
         rounds += 1
-        if rounds >= ALARM_ROUNDS:
+        if rounds >= settings.get("wind_rounds"):
             rounds = 0
-            quiet_until = time.time() + REPEAT_MIN * 60
+            quiet_until = time.time() + settings.get("wind_repeat_min") * 60
             boatstatus.alarm_state(STATE, None)
-            print("Pausing %d minutes" % REPEAT_MIN, flush=True)
+            print("Pausing %d minutes" % settings.get("wind_repeat_min"), flush=True)
 
 
 WX_CHECK_SEC = 60       # how often to check the weather advisories
-WX_REPEAT_MIN = 60      # the same advisory sounds again at most this often
 WX_SPEAK = {            # advisories also spoken once on the alarm channel; the rest only notify
     "press_fall": "Weather advisory. Pressure falling fast. Strong wind likely.",
     "press_fall2": "Weather advisory. Pressure falling very fast. Gale possible.",
@@ -175,7 +170,7 @@ def wx_loop():
             continue
         text = " ".join(a[2] for a in adv)
         now = time.time()
-        new = [a for a in adv if now - sounded.get(a[0], 0) > WX_REPEAT_MIN * 60]
+        new = [a for a in adv if now - sounded.get(a[0], 0) > settings.get("wx_repeat_min") * 60]
         base = ["termux-notification", "--id", "wxadvisory", "--title", "Weather advisory",
                 "--content", text, "--priority", "high"]
         if new:
@@ -191,7 +186,7 @@ def wx_loop():
             run(*(base + ["--alert-once"]))
         shown = text
 
-boatstatus.session_volume(VOLUME)
+boatstatus.session_volume(settings.get("alarm_volume"))
 threading.Thread(target=alarm_loop, daemon=True).start()
 threading.Thread(target=wx_loop, daemon=True).start()
 boatstatus.keep_dash_running()

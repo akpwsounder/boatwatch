@@ -1,16 +1,9 @@
 import time, os, threading, sys
-import boatstatus, boatlog, nav
+import boatstatus, boatlog, nav, settings
 from boatstatus import run
 from nav import parse_position, ddm, dist_m
 
-VOLUME = 10        # alarm volume, 0 to 15
-CHECK_SEC = 15     # seconds between GPS checks
-CONFIRM = 2        # readings outside the circle before alarming
-MAX_ACC_M = 50     # ignore GPS fixes worse than this (meters)
-GPS_LOST_MIN = 3   # alarm if no good GPS fix for this long
-ALARM_ROUNDS = 6   # rounds per alarm burst
-REPEAT_MIN = 2     # pause between bursts
-SNOOZE_MIN = 10    # quiet time after you tap Silence
+# Alarm timing and volume are in settings.py, changeable from the dashboard (Setup and tools > Settings).
 ACK = os.path.expanduser("~/anchor_ack")
 RADIUS_FILE = os.path.expanduser("~/.anchor_radius")
 RESUME = os.path.expanduser("~/.resume_anchor")   # for auto-resume after a restart
@@ -18,6 +11,10 @@ LAST = os.path.expanduser("~/.anchor_last")   # last anchor spot and radius, kep
 HB = os.path.expanduser("~/.hb_anchor")    # heartbeat for the watchdog
 STATE = os.path.expanduser("~/.alarm_anchor")  # sounding alarm, for dashboard and tablet
 FT = 3.28084
+
+def good(acc_m):
+    """A GPS fix accurate enough to use (accuracy in meters)."""
+    return acc_m <= settings.get("anchor_max_acc_ft") / FT
 
 def get_fix():
     g = nav.gps_fix()
@@ -99,19 +96,19 @@ if lat is None:
 print("Checking GPS...", flush=True)
 fix = None
 g = nav.read_gps(20)                # a fresh fix the wind alarm already has
-if g and g["acc"] <= MAX_ACC_M:
+if g and good(g["acc"]):
     fix = g["lat"], g["lon"], g["acc"]
 for i in range(0 if fix else 4):
     open(HB, "w").close()
     f = get_fix()
-    if f and f[2] <= MAX_ACC_M:
+    if f and good(f[2]):
         fix = f
         break
 if lat is None:
     while not fix:
         open(HB, "w").close()
         f = get_fix()
-        if f and f[2] <= MAX_ACC_M:
+        if f and good(f[2]):
             fix = f
     lat, lon = fix[0], fix[1]
 elif fix and not resumed:
@@ -130,7 +127,7 @@ print("Anchor at %s %s. Radius %d ft."
 open(RADIUS_FILE, "w").write(str(radius_ft))
 open(POS_FILE, "w").write("%.7f %.7f" % (lat, lon))   # for the dashboard
 save_last(lat, lon, radius_ft)
-boatstatus.session_volume(VOLUME)
+boatstatus.session_volume(settings.get("alarm_volume"))
 boatstatus.keep_dash_running()
 outside = 0
 last_good = time.time()
@@ -142,14 +139,15 @@ first_fix = fix
 status("Anchor waiting", "Waiting for GPS. Radius %d ft" % radius_ft)
 
 def check_ack(quiet_until, rounds):
-    """Silence tapped: quiet for SNOOZE_MIN. Checked before and after each GPS read,
+    """Silence tapped: quiet for the anchor_snooze_min setting. Checked before and after each GPS read,
     because a read with no signal can take up to a minute."""
     if os.path.exists(ACK):
         os.remove(ACK)
         boatstatus.alarm_state(STATE, None)
         run("termux-notification-remove", "anchoralarm")
-        print("Silenced for %d minutes" % SNOOZE_MIN, flush=True)
-        return time.time() + SNOOZE_MIN * 60, 0
+        snooze = settings.get("anchor_snooze_min")
+        print("Silenced for %d minutes" % snooze, flush=True)
+        return time.time() + snooze * 60, 0
     return quiet_until, rounds
 
 while True:
@@ -169,7 +167,7 @@ while True:
     quiet_until, rounds = check_ack(quiet_until, rounds)
     now = time.time()
     reason = None
-    if fix and fix[2] <= MAX_ACC_M:
+    if fix and good(fix[2]):
         last_good = now
         d_ft = dist_m(lat, lon, fix[0], fix[1]) * FT
         max_d = max(max_d, d_ft)
@@ -182,18 +180,18 @@ while True:
         status("Anchor %d ft (limit %d)" % (d_ft, radius_ft),
                "Max %d ft. GPS +/- %d ft. Updated %s"
                % (max_d, fix[2] * FT, time.strftime("%I:%M %p").lstrip("0")))
-        if outside >= CONFIRM:
+        if outside >= settings.get("anchor_confirm"):
             reason = "Dragging. %d feet from anchor" % d_ft
-    elif now - last_good > GPS_LOST_MIN * 60:
+    elif now - last_good > settings.get("anchor_gps_lost_min") * 60:
         reason = "GPS signal lost"
     if reason and now >= quiet_until:
         boatstatus.alarm_state(STATE, reason)
         alarming = True
         boatstatus.sound_alarm("anchoralarm", "ANCHOR ALARM", "Anchor alarm.", reason, ACK, rounds == 0)
         rounds += 1
-        if rounds >= ALARM_ROUNDS:
+        if rounds >= settings.get("anchor_rounds"):
             rounds = 0
-            quiet_until = time.time() + REPEAT_MIN * 60
+            quiet_until = time.time() + settings.get("anchor_repeat_min") * 60
             boatstatus.alarm_state(STATE, None)
         continue
     if not reason:
@@ -202,4 +200,4 @@ while True:
         run("termux-notification-remove", "anchoralarm")
         alarming = False
         rounds = 0
-    time.sleep(CHECK_SEC)
+    time.sleep(settings.get("anchor_check_sec"))

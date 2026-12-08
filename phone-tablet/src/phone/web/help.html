@@ -1,0 +1,139 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BoatWatch Guide</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1118;--panel:#121a24;--ink:#e8eef5;--mute:#93a3b5;--line:#243345;--acc:#7cc4ff;--alarm:#ff6b5a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,sans-serif}
+.wrap{max-width:760px;margin:0 auto;padding:14px 14px 40px}
+h1{font-size:26px;line-height:1.15;margin:6px 0 4px}
+.sub{color:var(--mute);margin:0 0 12px}
+nav{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:6px}
+nav a{flex:none;background:var(--panel);color:var(--acc);text-decoration:none;padding:8px 12px;border-radius:18px;font-size:14px}
+section{background:var(--panel);border-radius:10px;padding:12px 14px;margin:12px 0}
+h2{font-size:18px;margin:2px 0 8px}
+ol,ul{margin:0;padding-left:22px}li{margin:5px 0}
+b{color:#fff}.m{color:var(--mute)}.a{color:var(--alarm)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+td{border-top:1px solid var(--line);padding:7px 6px;vertical-align:top}
+td:first-child{white-space:nowrap;font-weight:600;padding-left:0}
+code{background:#0b1118;padding:1px 5px;border-radius:4px;font-size:14px;overflow-wrap:anywhere}
+html{scroll-padding-top:10px}
+</style></head><body><div class="wrap">
+<h1>BoatWatch guide</h1>
+<p class="sub">Wind and anchor alarms, Ecowitt WS3900 and Termux. Works offline. <a href="/" style="color:var(--acc)">Open dashboard</a></p>
+<nav><a href="#night">Nightly setup</a><a href="#tablet">Tablet</a><a href="#compass">Compass</a><a href="#weather">Weather</a><a href="#buttons">Buttons</a><a href="#alarm">When it alarms</a><a href="#scope">Scope</a><a href="#fix">Troubleshooting</a><a href="#settings">Settings</a></nav>
+
+<section id="night"><h2>Nightly setup</h2><ol>
+<li>Console on <b>12V USB power</b> (its Wi-Fi is off on batteries). Phone on the charger, lying <b>flat, top toward the bow</b>.</li>
+<li>Phone <b>hotspot on</b>. Tap <b>Boat-Watch</b> to open this dashboard.</li>
+<li>First time each trip: <b>Setup and tools → Fix-IP</b>, then <b>Run system check</b>. Fix anything red.</li>
+<li>Wind: tap <b>15 / 10</b>, or <b>10 / 5</b> on a glass-calm night at short scope.</li>
+<li>Anchor: enter the <b>radius</b> (rode out + boat length + about 50 ft). Tap <b>Anchor here</b> while the boat is over the anchor as you drop it, or type the drop position from the chartplotter and tap <b>Anchor at position</b>. After a restart or a Stop, <b>Anchor at last spot</b> brings back the last position and radius (a radius typed in the box replaces the saved one).</li>
+<li>Check the status tiles and swing plot, then sleep. <b>Fit track</b> zooms the plot to just the boat's path, and + and − zoom in steps. Run <b>Anchor Pro</b> too as a second drag check.</li>
+<li>Morning: <b>Stop all alarms</b> (top of the page, then Yes), or tap Monitor for the run home.</li>
+</ol></section>
+
+<section id="tablet"><h2>Tablets</h2><ul>
+<li>Tablets are silent monitors and remote controls. The phone and watch band are the only alarms.</li>
+<li>Tablet joins the phone's hotspot. Tap <b>Tablet-Watch</b>: its notification mirrors the phone's wind and anchor status, shows <b>ALARM</b> when one is sounding on the phone, and has a <b>Silence alarms</b> button. Shows "Not connected" if it can't reach the phone.</li>
+<li><b>Tablet-Dashboard</b> opens this dashboard with its control buttons. Any number of tablets can be used at once.</li>
+<li>Dashboard controls: silence all, change wind limits or switch to monitor, change the anchor radius, stop alarms. A new anchor position is set on the phone.</li>
+</ul></section>
+
+<section id="compass"><h2>Compass and true wind</h2><ul>
+<li>The wind sensor's north points at the bow, so it measures wind relative to the boat. The phone's compass adds the boat's heading to give the true direction.</li>
+<li>Phone must lie <b>flat</b>, top toward the bow, in the same spot every time. Tilted more than 25° and the compass is ignored.</li>
+<li>Calibrate once on the boat with <b>Compass-Cal</b>: motor straight at 4+ kt in calm water and accept the GPS course, or type the bow's true heading from the plotter. Redo it if you move the phone's spot.</li>
+<li>Underway, GPS speed and course turn the apparent wind into true wind speed (shown when moving 0.7 kt or more).</li>
+<li>Above 5 kt, the boat's GPS course replaces the compass as heading. True wind is averaged over 60 seconds while moving and held during turns, so allow about a minute after a course change.</li>
+<li>Alarms always use the measured wind, which is what the boat feels.</li>
+<li><b>Settings:</b> Setup and tools → <b>Settings</b> changes alarm volume, how long Silence lasts, the pause between alarm bursts, how often GPS is checked, the low battery level, the Fit to boat margin, the compass declination and the weather advisory levels. Tap <b>Save settings</b>; the alarms use the new values within a few seconds. Changed settings show in yellow with their default, and <b>Reset all to defaults</b> undoes everything. Settings are kept through updates and saved by Backup.</li>
+<li><b>At the house:</b> in Setup and tools, tap <b>Use current Wi-Fi</b> under House Wi-Fi while the phone is on the house network. Whenever the phone is on that Wi-Fi, the bow is taken as pointing 90° (due east) and the compass is ignored. Shown as "house 90°". Back on the hotspot, the compass takes over within a minute.</li>
+<li>Expect 10 to 20° error in the aluminum hull. Without a compass reading, the dashboard falls back to the anchor estimate, marked "est."</li>
+</ul></section>
+
+<section id="weather"><h2>Weather advisories</h2><ul>
+<li>BoatWatch also reads the console's pressure, temperature, humidity and rain. These are <b>heads-ups, not alarms</b>: a yellow banner on the dashboard and a phone notification. Silence doesn't affect them.</li>
+<li><b>Pressure falling 4 mb or more in 3 hours</b>: strong wind likely in the next 6 to 12 hours. <b>6 mb or more</b>: gale or storm possible. Both are also spoken once, at alarm volume, so they can wake you. Time to add scope or plan a move.</li>
+<li><b>Pressure rising 4 mb or more in 3 hours</b>: a front has often just passed. Expect gusty wind and a wind shift.</li>
+<li><b>Fog</b>: when air temperature gets within 4°F of the dew point and is closing, in wind under 10 kt. Within 2°F with humidity 97% or more: fog or drizzle likely. Humidity sensors are slow near 100%, so treat it as a hint.</li>
+<li><b>Freezing spray</b>: air 28°F or colder with sustained wind of 17 kt or more. Also spoken once.</li>
+<li><b>Pressure tile</b>, change over 3 hours: under 0.5 mb steady. Falling 0.5 to 1.5 slowly, 1.5 to 3 falling (wind may build in 12 to 24 h), 3 to 4 steadily (wind likely within 12 h), 4 to 6 fast (strong wind in 6 to 12 h), 6 or more very fast (gale possible). Rising 0.5 to 1.5 slowly (settling), 1.5 to 4 rising (clearing, gusty shift), 4 or more fast (strong gusts behind a front). "Speeding up" means the last hour fell or rose faster than the 3-hour pace. The number itself matters less than the change: 1013 mb is average, the 990s or lower is a deep low.</li>
+<li>The <b>12 h / 24 h / 48 h</b> buttons above the weather charts change how far back pressure and air/dew point go. Use 24 or 48 h to spot a slow, steady fall that looks mild over 3 hours. Gaps are times no wind script was running.</li>
+<li>The pressure trend needs 3 hours of readings, from the wind alarm or Monitor. Each advisory sounds at most once an hour. Change the levels at the top of <code>weather.py</code>.</li>
+</ul></section>
+
+<section id="buttons"><h2>Home screen buttons</h2><p class="m" style="margin:0 0 8px">Only <b>Boat-Watch</b> and <b>Silence-All</b> are needed. The rest are optional shortcuts for things the dashboard also does.</p><table>
+<tr><td>Boat-Watch</td><td>Opens this dashboard and keeps the phone awake for the alarms.</td></tr>
+<tr><td>Compass-Cal</td><td>Calibrates the phone compass to the bow. Once per mounting spot.</td></tr>
+<tr><td>Fix-IP</td><td>Points the console at the phone's current IP and shows the result in a Termux window. Safe to tap anytime. Wind buttons also run it first.</td></tr>
+<tr><td>Wind-10-5</td><td>Alarm at 10 kt gust or 5 kt sustained. For calm nights at 2:1 to 2.5:1 scope.</td></tr>
+<tr><td>Wind-15-10</td><td>Alarm at 15 kt gust or 10 kt sustained. Buttons are gust first, then sustained. Starting any wind button replaces the one running.</td></tr>
+<tr><td>Wind-20-15</td><td>Next step up, after letting out more scope.</td></tr>
+<tr><td>Wind-25-20, 30-25</td><td>Rough nights.</td></tr>
+<tr><td>Wind-Test-0-0</td><td>Alarms on any reading, even calm. For testing the whole chain.</td></tr>
+<tr><td>Wind-Set</td><td>Type any wind limits, gust then sustained, like <code>18 12</code>. Changes the running wind alarm, or starts one.</td></tr>
+<tr><td>Wind-Monitor</td><td>Wind readings, true wind and dashboard with no wind alarms. For underway. Shows the last 3 hours when no anchor alarm is running.</td></tr>
+<tr><td>Wind-Stop</td><td>Stops the wind alarm. The watchdog stops when both alarms are stopped.</td></tr>
+<tr><td>Anchor-Set</td><td>Starts or resets the anchor alarm. Press Enter at the position prompt to use the phone's current spot.</td></tr>
+<tr><td>Silence-All</td><td>Quiets every alarm that is sounding: wind 15 min, anchor 10 min, watchdog until the problem clears. Dismiss the band timer on the band.</td></tr>
+<tr><td>Radius-Set</td><td>Type an exact anchor radius in feet for the running anchor alarm.</td></tr>
+<tr><td>Radius-Fit</td><td>After letting out more scope: sets the radius to the boat's current distance from the anchor plus 25 ft (change the 25 in Settings). Same as <b>Fit to boat</b> in the dashboard.</td></tr>
+<tr><td>Radius+5, Radius-5</td><td>Change the running anchor radius by 5 ft.</td></tr>
+<tr><td>Anchor-Stop</td><td>Stops the anchor alarm.</td></tr>
+<tr><td>Boat-Dashboard</td><td>Live wind, swing track and charts. View only.</td></tr>
+<tr><td>Boat-Help</td><td>This page.</td></tr>
+<tr><td>Backup</td><td>Saves all scripts and buttons to the BoatBackup folder. Copy the newest file off the phone.</td></tr>
+<tr><td>Watchdog</td><td>Starts by itself with the alarms. Alarms if an alarm stops running, or the battery is under 20% and not charging.</td></tr>
+</table>
+<p class="m" style="margin:10px 0 0"><b>Volume:</b> alarms start at 10 of 15. Press the volume buttons <b>while an alarm is speaking</b> to turn it down or off. That setting stays until both alarms are stopped. Vibration and the band still alert at zero volume. An alarm sounds for about 1 minute, then pauses (wind 5 min, anchor 2 min) and repeats while the problem continues. <b>Silence</b> in the notification quiets it (wind 15 min, anchor 10 min).</p></section>
+
+<section id="alarm"><h2>When it alarms</h2>
+<p><b>Wind 10/15</b></p><ol>
+<li>Check Anchor Pro and the dashboard: holding, or moving?</li>
+<li>PFD and headlamp on. Let out rode to <b>5:1, 7:1 if swing room allows</b>. Add the nylon snubber.</li>
+<li>Tap <b>Wind-20-15</b>. Once the boat settles back on the new scope, tap <b>Fit to boat +25</b> for the anchor radius, and widen Anchor Pro.</li>
+</ol>
+<p><b>Wind 20/15, already at 7:1</b></p><ol>
+<li>Holding: anchor watch, check every 15 to 30 min, tap <b>Wind-25-20</b>.</li>
+<li>Motor gently into the worst gusts to ease the load. A kellet helps the light rode.</li>
+<li>Engine ready, plotter on with track, backup cove picked. Move at first light if it stays bad.</li>
+</ol>
+<p><b class="a">Anchor dragging</b></p><ol>
+<li>Start the engine, pull the anchor, reset with more scope, or move to the backup cove.</li>
+<li>Run <b>Anchor-Set</b> again with the new position.</li>
+</ol>
+<p><b>GPS signal lost</b>: move the phone toward a window or the windshield.</p>
+<p><b>BoatWatch problem</b>: an alarm stopped running (tap its button again), or the battery is under 20% and not charging (check the 12V USB connection). Silence quiets that problem until it clears, with a reminder after an hour if it is still there. <b>Silence-All</b> quiets every alarm at once.</p>
+<p><b>No data from weather station</b>: see Troubleshooting.</p></section>
+
+<section id="scope"><h2>Scope guide</h2><ul>
+<li>Figure scope from <b>high-tide depth plus bow height</b>, not the depth at drop.</li>
+<li>Calm, good holding, anchor backed down hard: <b>3:1</b>, 4:1 if room allows.</li>
+<li>Glass calm, no current, good holding: 2:1 to 2.5:1 only with <b>Wind-10-5</b> and a tight radius (rode + boat length + 30 ft). If it alarms, go to at least 3:1 and switch to Wind-15-10.</li>
+<li>Alarm at 10 kt sustained or 15 kt gusts: <b>5:1 to 7:1</b>.</li>
+<li>20 to 25 kt gusts: anchor watch, more scope, consider moving at first light.</li>
+<li>If wind of 10 to 15 kt is forecast, let out more at dusk instead of waiting for the alarm.</li>
+</ul></section>
+
+<section id="fix"><h2>Troubleshooting</h2><table>
+<tr><td>Stuck or "timed out"</td><td>Stop both alarms, kill extra Termux sessions, Settings, Apps, Termux:API, <b>Force stop</b>. Start the alarms again.</td></tr>
+<tr><td>No station data</td><td>Console on 12V power and joined to the hotspot? Tap <b>Fix-IP</b>. It finds the console and points it at the phone's current IP.</td></tr>
+<tr><td>Fix-IP can't find the console</td><td>Check the console's Wi-Fi icon. If it lost the network, set it up again from its setup page (below).</td></tr>
+<tr><td>Change console settings by hand</td><td><b>WS View Plus</b> app works on the hotspot with no internet. Or hold the console's <b>TEMP</b> button, join its setup hotspot, open <code>192.168.4.1</code>. Weather services, Customized: protocol <b>Ecowitt</b>, server = phone IP, path <code>/data/report/</code>, port <code>8080</code>, shortest interval.</td></tr>
+<tr><td>Phone restarted</td><td>Alarms do not restart by themselves. Unlock, <b>turn the hotspot back on</b>, tap Boat-Watch, then Fix-IP. Start wind again, and tap <b>Anchor at last spot</b> to put the anchor alarm back where it was.</td></tr>
+<tr><td>Alarm won't stop</td><td>Tap Silence, or the Stop button. Last resort: Termux notification, <b>Exit</b>.</td></tr>
+<tr><td>Dashboard old or blank</td><td>Tap Boat-Dashboard again. Charts show the last 12 hours from the logs, even with alarms stopped.</td></tr>
+<tr><td class="a">Never tap</td><td><b>Release wakelock</b> in the Termux notification while alarms run. The phone may sleep and stop them.</td></tr>
+</table></section>
+
+<section id="settings"><h2>Settings that must stay on</h2><ul>
+<li>Termux and Termux:API: Battery <b>Unrestricted</b>, not in sleeping apps.</li>
+<li>Termux:API: Location <b>Allow all the time</b>, precise on. Notifications on.</li>
+<li>Device care, Auto optimization: <b>Auto restart off</b>.</li>
+<li>Hotspot timeout: <b>Never</b>.</li>
+<li>Logs: My Files, Internal storage, <b>BoatLog</b>. Scripts live in Termux home: wind.py, anchor.py, dash.py, nav.py, weather.py, compass_cal.py, boatstatus.py, boatlog.py, radius.py, fixip.py.</li>
+<li>Updating a script: a file opened with Termux lands in <code>~/downloads</code>, sometimes renamed like <code>dash (1).py</code>. Check with <code>ls ~/downloads</code> before copying.</li>
+</ul></section>
+</div></body></html>

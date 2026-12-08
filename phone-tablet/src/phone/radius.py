@@ -1,7 +1,6 @@
 import sys, os, subprocess, json
 sys.path.insert(0, os.path.expanduser("~"))
-import boatlog
-FIT_BUFFER = 25   # feet added to the boat's current distance for "fit"
+import boatlog, settings
 p = os.path.expanduser("~/.anchor_radius")
 
 def toast(msg):
@@ -18,7 +17,7 @@ if sys.argv[1] == "fit":
     if d is None:
         toast("No recent GPS distance from the anchor. Try again in a minute.")
         sys.exit()
-    new = d + FIT_BUFFER
+    new = d + settings.get("fit_margin_ft")
 elif sys.argv[1] == "set":
     try:
         out = subprocess.run(["termux-dialog", "text", "-n", "-t", "Anchor radius in feet",

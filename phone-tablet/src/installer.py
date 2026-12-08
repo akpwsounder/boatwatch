@@ -10,6 +10,7 @@ TK = os.path.join(SC, "tasks")
 ID = os.path.join(SC, "icons")
 FILES = {}      # filled in by dev/build.py: the scripts in src/phone/, by file name
 EXTRA = {}      # filled in by dev/build.py: src/phone/extra/ (restore.sh, RESTORE.txt)
+WEB = {}        # filled in by dev/build.py: src/phone/web/ (dashboard page, style, script, guide), put in ~/bw-web
 TABLET = None   # filled in by dev/build.py: src/tablet/tablet_watch.py
 TABLET_DASH = None   # filled in by dev/build.py: src/tablet/tablet_dash.py
 ICONS = {}      # filled in by dev/build.py: src/icons/*.png, base64
@@ -43,6 +44,8 @@ def save_old():
             shutil.copy2(p, bk)
         if os.path.isdir(SC):
             shutil.copytree(SC, os.path.join(bk, "shortcuts"), dirs_exist_ok=True)
+        if os.path.isdir(os.path.join(H, "bw-web")):
+            shutil.copytree(os.path.join(H, "bw-web"), os.path.join(bk, "bw-web"), dirs_exist_ok=True)
         print("Previous files saved in", bk)
 
 def storage():
@@ -56,6 +59,9 @@ def phone():
     for n, t in list(FILES.items()) + list(EXTRA.items()):
         open(os.path.join(H, n), "w").write(t)
     os.chmod(os.path.join(H, "restore.sh"), 0o755)
+    os.makedirs(os.path.join(H, "bw-web"), exist_ok=True)
+    for n, t in WEB.items():
+        open(os.path.join(H, "bw-web", n), "w").write(t)
     print("Installed %d scripts" % len(FILES))
     # Alarms stopped by hand (like the pkill line before an update) leave their heartbeat files.
     # Clear them so the watchdog doesn't report those alarms as crashed.
@@ -114,7 +120,7 @@ def phone():
     btn(os.path.join(TK, "Wind-Set"), "python ~/windlimit.py\n")
     btn(os.path.join(TK, "Backup"), 'd=~/storage/shared/BoatBackup\nmkdir -p "$d"\n'
         'f="$d/boatwatch-$(date +%Y-%m-%d_%H%M).tar.gz"\n'
-        'cd ~ && tar -czf "$f" *.py .shortcuts $(ls -d .compass_offset .console_ip .house_wifi .anchor_last 2>/dev/null) '
+        'cd ~ && tar -czf "$f" *.py .shortcuts $(ls -d bw-web .bw_settings.json .compass_offset .console_ip .house_wifi .anchor_last 2>/dev/null) '
         '&& cp ~/restore.sh ~/RESTORE.txt "$d"/ && termux-toast "Backup saved" || termux-toast "Backup failed"\n')
     for n in ("Wind-Monitor", "Wind-Test-0-0", "Wind-Stop", "Anchor-Set", "Anchor-Stop", "Boat-Dashboard", "Fix-IP", "Compass-Cal"):
         icon(n)

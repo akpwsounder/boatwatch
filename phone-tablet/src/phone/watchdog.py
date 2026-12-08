@@ -1,5 +1,5 @@
 import json, time, os
-import boatstatus
+import boatstatus, settings
 from boatstatus import run
 
 # Watches the other alarms and the phone's power. Sounds an alarm if:
@@ -11,12 +11,8 @@ HB = {"Wind alarm": (os.path.join(H, ".hb_wind"), 180),      # heartbeat file, m
 HB_SELF = os.path.join(H, ".hb_watchdog")
 ACK = os.path.join(H, "watchdog_ack")
 STATE = os.path.join(H, ".alarm_watchdog")
-LOW_PCT = 20          # battery percent that triggers the alarm
-REPEAT_MIN = 5        # pause between alarm bursts
 CHECK_SEC = 30
-VOLUME = 10
-ALARM_ROUNDS = 6
-REMIND_MIN = 60     # a silenced problem that is still there alarms again after this long
+# Alarm timing and volume are in settings.py, changeable from the dashboard (Setup and tools > Settings).
 
 def battery():
     try:
@@ -39,11 +35,11 @@ def problems(unplugged_since):
     if b:
         pct = b.get("percentage")
         charging = b.get("plugged", "UNPLUGGED") != "UNPLUGGED" and b.get("status") != "DISCHARGING"
-        if pct is not None and pct < LOW_PCT and not charging:
+        if pct is not None and pct < settings.get("low_battery_pct") and not charging:
             found.append(("low battery", "Battery low, %s percent, and not charging" % pct))
     return found, unplugged_since
 
-acked = {}            # problem key -> time silenced; stays quiet until it clears or REMIND_MIN passes
+acked = {}            # problem key -> time silenced; stays quiet until it clears or watchdog_remind_min passes
 pause_until = 0
 rounds = 0
 alarming = False
@@ -63,7 +59,7 @@ while True:
         print("Silenced:", ", ".join(sorted(keys)) or "nothing", flush=True)
     now = time.time()
     for k in list(acked):
-        if k not in keys or now - acked[k] > REMIND_MIN * 60:
+        if k not in keys or now - acked[k] > settings.get("watchdog_remind_min") * 60:
             del acked[k]
     active = [msg for k, msg in found if k not in acked]
     if active and now >= pause_until:
@@ -73,9 +69,9 @@ while True:
         alarming = True
         boatstatus.sound_alarm("watchdogalarm", "BOATWATCH PROBLEM", "BoatWatch problem.", reason, ACK, rounds == 0)
         rounds += 1
-        if rounds >= ALARM_ROUNDS:
+        if rounds >= settings.get("watchdog_rounds"):
             rounds = 0
-            pause_until = time.time() + REPEAT_MIN * 60
+            pause_until = time.time() + settings.get("watchdog_repeat_min") * 60
             boatstatus.alarm_state(STATE, None)
         continue
     if not active:

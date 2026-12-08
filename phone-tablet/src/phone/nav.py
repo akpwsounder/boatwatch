@@ -1,13 +1,12 @@
 import subprocess, json, math, time, threading, os, collections, re
+import settings
 
 # Compass heading and true wind for a phone lying flat with its top toward the bow.
 OFFSET_FILE = os.path.expanduser("~/.compass_offset")
 GPS_FILE = os.path.expanduser("~/.gps_latest")
-DEFAULT_OFFSET = 16.0   # rough magnetic declination for Prince William Sound, used until calibrated
 MAX_TILT = 25           # ignore compass readings when the phone is tilted more than this
 MIN_SOG = 0.7           # knots; slower than this counts as stopped (GPS noise)
 KT = 1.943844           # m/s to knots
-GPS_HEADING_SOG = 5.0   # knots; faster than this, use GPS course as heading instead of the compass
 SMOOTH_SEC = 60         # average true wind over this many seconds when moving
 TURN_DEG = 15           # course change between GPS fixes that counts as turning
 TURN_HOLD = 20          # seconds to hold the last value after a turn
@@ -78,7 +77,7 @@ def read_offset():
     try:
         return float(open(OFFSET_FILE).read()), True
     except (OSError, ValueError):
-        return DEFAULT_OFFSET, False
+        return settings.get("declination"), False   # used until calibrated
 
 def save_offset(off):
     open(OFFSET_FILE, "w").write("%.1f" % off)
@@ -240,7 +239,7 @@ class Nav:
         if self.house:                                # at the house: fixed bow, not moving
             sog, cog = 0.0, 0.0
             hdg, src, cal = HOUSE_HEADING, "house", True
-        elif sog >= GPS_HEADING_SOG:
+        elif sog >= settings.get("gps_heading_kt"):   # fast: use GPS course as heading
             hdg, src, cal = cog, "gps", True          # at speed the boat goes where it points
         elif self.heading is not None and now - self.htime <= 60:
             hdg, src, cal = self.heading, "compass", self.calibrated
