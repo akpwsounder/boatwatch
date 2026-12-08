@@ -1,5 +1,6 @@
-import http.server, urllib.parse, subprocess, threading, time, os, sys
+import http.server, urllib.parse, threading, time, os, sys
 import boatstatus, boatlog, nav, weather
+from boatstatus import run
 
 MONITOR = len(sys.argv) > 1 and sys.argv[1] == "monitor"   # readings and dashboard only, no alarms
 GUST_KT = 1e9 if MONITOR else (float(sys.argv[1]) if len(sys.argv) > 1 else 15.0)
@@ -29,28 +30,10 @@ STALE_MIN = 5      # alarm if the station stops sending data
 ACK = os.path.expanduser("~/wind_ack")
 HB = os.path.expanduser("~/.hb_wind")      # heartbeat for the watchdog
 STATE = os.path.expanduser("~/.alarm_wind")  # sounding alarm, for dashboard and tablet
-BAND_TIMER = ["am", "start", "-a", "android.intent.action.SET_TIMER", "--ei",
-              "android.intent.extra.alarm.LENGTH", "2", "--ez", "android.intent.extra.alarm.SKIP_UI", "true"]
 
 state = {"gust": None, "wind": None, "last": None, "max_gust": None}
 lock = threading.Lock()
 navs = nav.Nav().start()
-
-def run(*cmd):
-    try:
-        subprocess.run(cmd, timeout=30)
-    except Exception as e:
-        print("command failed:", cmd[0], e, flush=True)
-
-def alarm_state(reason):
-    """Shares the sounding alarm with the dashboard and the tablet. None clears it."""
-    try:
-        if reason:
-            open(STATE, "w").write(reason)
-        elif os.path.exists(STATE):
-            os.remove(STATE)
-    except OSError:
-        pass
 
 def fmt(v):
     return "-" if v is None else "%d" % round(v)
@@ -127,7 +110,7 @@ def alarm_loop():
         read_limits()
         if os.path.exists(ACK):
             os.remove(ACK)
-            alarm_state(None)
+            boatstatus.alarm_state(STATE, None)
             quiet_until = time.time() + SNOOZE_MIN * 60
             rounds = 0
             run("termux-notification-remove", "windalarm")
@@ -145,7 +128,7 @@ def alarm_loop():
                 if wind is not None and wind >= SUSTAINED_KT:
                     reasons.append("Sustained wind %d knots" % round(wind))
         if not reasons:
-            alarm_state(None)
+            boatstatus.alarm_state(STATE, None)
             if alarming:
                 run("termux-notification-remove", "windalarm")
                 alarming = False
@@ -154,20 +137,14 @@ def alarm_loop():
         if time.time() < quiet_until:
             continue
         reason = ". ".join(reasons)
-        alarm_state(reason)
-        if rounds == 0:
-            run(*BAND_TIMER)
+        boatstatus.alarm_state(STATE, reason)
         alarming = True
-        run("termux-notification", "--id", "windalarm", "--title", "WIND ALARM",
-            "--content", reason, "--priority", "max", "--vibrate", "500,1000,500", "--sound",
-            "--button1", "Silence", "--button1-action", "touch " + ACK)
-        run("termux-vibrate", "-d", "1500", "-f")
-        run("termux-tts-speak", "-s", "ALARM", "Wind alarm. " + reason)
+        boatstatus.sound_alarm("windalarm", "WIND ALARM", "Wind alarm.", reason, ACK, rounds == 0)
         rounds += 1
         if rounds >= ALARM_ROUNDS:
             rounds = 0
             quiet_until = time.time() + REPEAT_MIN * 60
-            alarm_state(None)
+            boatstatus.alarm_state(STATE, None)
             print("Pausing %d minutes" % REPEAT_MIN, flush=True)
 
 

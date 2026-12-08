@@ -1,5 +1,7 @@
-import subprocess, json, math, time, os, threading, re, sys
+import time, os, threading, sys
 import boatstatus, boatlog, nav
+from boatstatus import run
+from nav import parse_position, ddm, dist_m
 
 VOLUME = 10        # alarm volume, 0 to 15
 CHECK_SEC = 15     # seconds between GPS checks
@@ -16,15 +18,6 @@ LAST = os.path.expanduser("~/.anchor_last")   # last anchor spot and radius, kep
 HB = os.path.expanduser("~/.hb_anchor")    # heartbeat for the watchdog
 STATE = os.path.expanduser("~/.alarm_anchor")  # sounding alarm, for dashboard and tablet
 FT = 3.28084
-BAND_TIMER = ["am", "start", "-a", "android.intent.action.SET_TIMER", "--ei",
-              "android.intent.extra.alarm.LENGTH", "2", "--ez", "android.intent.extra.alarm.SKIP_UI", "true"]
-
-def run(*cmd, timeout=30):
-    try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
-    except Exception as e:
-        print("command failed:", cmd[0], e, flush=True)
-        return ""
 
 def get_fix():
     g = nav.gps_fix()
@@ -32,39 +25,6 @@ def get_fix():
         return None
     nav.write_gps(g)                     # shares speed and course with the wind alarm
     return g["lat"], g["lon"], g["acc"]
-
-def parse_position(s):
-    u = s.upper()
-    nums = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", u)]
-    a = [abs(n) for n in nums]
-    if len(a) == 2:
-        lat, lon = a
-    elif len(a) == 4 and a[1] < 60 and a[3] < 60:
-        lat, lon = a[0] + a[1] / 60, a[2] + a[3] / 60
-    elif len(a) == 6 and max(a[1], a[2], a[4], a[5]) < 60:
-        lat = a[0] + a[1] / 60 + a[2] / 3600
-        lon = a[3] + a[4] / 60 + a[5] / 3600
-    else:
-        raise ValueError
-    if lat > 90 or lon > 180:
-        raise ValueError
-    if "S" in u or nums[0] < 0:
-        lat = -lat
-    if "E" not in u:
-        lon = -lon     # West assumed unless you type E
-    return lat, lon
-
-def ddm(v, pos, neg):
-    h = pos if v >= 0 else neg
-    v = abs(v)
-    d = int(v)
-    return "%d°%06.3f' %s" % (d, (v - d) * 60, h)
-
-def dist_m(lat1, lon1, lat2, lon2):
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    dp, dl = p2 - p1, math.radians(lon2 - lon1)
-    h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
-    return 2 * 6371000 * math.asin(math.sqrt(h))
 
 def save_last(lat, lon, radius_ft):
     """Remembers this anchor spot so the dashboard can restart the alarm here later."""
@@ -82,25 +42,8 @@ def read_last():
     except (OSError, ValueError, IndexError):
         return None
 
-def alarm_state(reason):
-    """Shares the sounding alarm with the dashboard and the tablet. None clears it."""
-    try:
-        if reason:
-            open(STATE, "w").write(reason)
-        elif os.path.exists(STATE):
-            os.remove(STATE)
-    except OSError:
-        pass
-
 def status(title, content):
     threading.Thread(target=boatstatus.update, args=("anchor", title, content), daemon=True).start()
-
-def alarm_round(reason):
-    run("termux-notification", "--id", "anchoralarm", "--title", "ANCHOR ALARM",
-        "--content", reason, "--priority", "max", "--vibrate", "500,1000,500", "--sound",
-        "--button1", "Silence", "--button1-action", "touch " + ACK)
-    run("termux-vibrate", "-d", "1500", "-f")
-    run("termux-tts-speak", "-s", "ALARM", "Anchor alarm. " + reason)
 
 def arg(name):
     if name in sys.argv and sys.argv.index(name) + 1 < len(sys.argv):
@@ -203,7 +146,7 @@ def check_ack(quiet_until, rounds):
     because a read with no signal can take up to a minute."""
     if os.path.exists(ACK):
         os.remove(ACK)
-        alarm_state(None)
+        boatstatus.alarm_state(STATE, None)
         run("termux-notification-remove", "anchoralarm")
         print("Silenced for %d minutes" % SNOOZE_MIN, flush=True)
         return time.time() + SNOOZE_MIN * 60, 0
@@ -244,19 +187,17 @@ while True:
     elif now - last_good > GPS_LOST_MIN * 60:
         reason = "GPS signal lost"
     if reason and now >= quiet_until:
-        alarm_state(reason)
-        if rounds == 0:
-            run(*BAND_TIMER)
+        boatstatus.alarm_state(STATE, reason)
         alarming = True
-        alarm_round(reason)
+        boatstatus.sound_alarm("anchoralarm", "ANCHOR ALARM", "Anchor alarm.", reason, ACK, rounds == 0)
         rounds += 1
         if rounds >= ALARM_ROUNDS:
             rounds = 0
             quiet_until = time.time() + REPEAT_MIN * 60
-            alarm_state(None)
+            boatstatus.alarm_state(STATE, None)
         continue
     if not reason:
-        alarm_state(None)
+        boatstatus.alarm_state(STATE, None)
     if not reason and alarming:
         run("termux-notification-remove", "anchoralarm")
         alarming = False

@@ -1,5 +1,42 @@
+"""Shared by the wind alarm, anchor alarm and watchdog: the status notification, alarm
+volume, sounding an alarm, and keeping the dashboard server running."""
 import os, subprocess, threading, time
 HOME = os.path.expanduser("~")
+
+# Starts a 2 second Clock timer, which rings the phone and buzzes a Galaxy watch or band.
+BAND_TIMER = ["am", "start", "-a", "android.intent.action.SET_TIMER", "--ei",
+              "android.intent.extra.alarm.LENGTH", "2", "--ez", "android.intent.extra.alarm.SKIP_UI", "true"]
+
+def run(*cmd, timeout=30):
+    """Runs a Termux command. Returns what it printed, or "" if it failed."""
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
+    except Exception as e:
+        print("command failed:", cmd[0], e, flush=True)
+        return ""
+
+def alarm_state(path, reason):
+    """Shares a sounding alarm with the dashboard and the tablets through a file. None clears it."""
+    try:
+        if reason:
+            open(path, "w").write(reason)
+        elif os.path.exists(path):
+            os.remove(path)
+    except OSError:
+        pass
+
+def sound_alarm(nid, title, spoken, reason, ack, first_round):
+    """One round of an alarm, about 10 seconds: a notification with a Silence button (which
+    creates the `ack` file), forced vibration and the reason spoken on the alarm channel.
+    The first round of a burst also buzzes the watch band."""
+    if first_round:
+        run(*BAND_TIMER)
+    run("termux-notification", "--id", nid, "--title", title,
+        "--content", reason, "--priority", "max", "--vibrate", "500,1000,500", "--sound",
+        "--button1", "Silence", "--button1-action", "touch " + ack)
+    run("termux-vibrate", "-d", "1500", "-f")
+    run("termux-tts-speak", "-s", "ALARM", spoken + " " + reason)
+
 NAMES = ["wind", "anchor"]
 
 def _path(name):
