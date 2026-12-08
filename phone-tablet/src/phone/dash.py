@@ -332,7 +332,7 @@ def data(wxh=HOURS):
                                   "anchor_lat", "anchor_lon", "radius_ft"])
     return {
         "now": int(time.time()),
-        "wind": read_rows("wind", ["wind_kt", "gust_kt", "wind_dir", "true_dir", "true_kt", "true_gust_kt", "sog_kt", "heading_src"]),
+        "wind": read_rows("wind", ["wind_kt", "gust_kt", "wind_dir", "true_dir", "true_kt", "true_gust_kt", "sog_kt", "heading_src", "heading_true"]),
         "anchor": anchor,
         "anchor_live": bool(anchor) and running("anchor.py") and time.time() - anchor[-1][0] <= 600,
         "wx": wx_rows(wxh),
@@ -549,11 +549,18 @@ function drawPlot() {
   }
   h += `<circle cx="${cx}" cy="${cy}" r="5" fill="var(--ink)"/><text x="${cx}" y="${cy + 18}" text-anchor="middle">anchor</text>`;
   const c = xy(last);
-  h += `<circle cx="${X(c[0])}" cy="${Y(c[1])}" r="7" fill="var(--ink)" stroke="var(--bg)" stroke-width="2"/>`;
+  // Boat: a small hull pointing where the bow points. Compass heading when the wind alarm logged one,
+  // otherwise estimated as pointing at the anchor (a boat at anchor lies bow to the rode).
+  const lw = nearest(D.wind, last[0], 120);
+  let bow = lw && lw[9] != null ? lw[9] : null, est = false;
+  if (bow == null && Math.hypot(c[0], c[1]) >= 10) { bow = (Math.atan2(-c[0], -c[1]) * 180 / Math.PI + 360) % 360; est = true; }
+  if (bow == null) h += `<circle cx="${X(c[0])}" cy="${Y(c[1])}" r="7" fill="var(--ink)" stroke="var(--bg)" stroke-width="2"/>`;
+  else h += `<g transform="translate(${X(c[0])},${Y(c[1])}) rotate(${bow.toFixed(0)})"><path d="M0,-20 C5,-14 8,-6 8,2 L7,13 L-7,13 L-8,2 C-8,-6 -5,-14 0,-20Z" fill="var(--ink)" stroke="var(--bg)" stroke-width="2.5"${est ? ' fill-opacity="0.75"' : ''}/></g>`
+    + `<text x="12" y="30" style="fill:var(--mute)">bow ${Math.round(bow)}° ${est ? '(est., toward anchor)' : '(' + trueSrc(lw) + ')'}</text>`;
   const td = trueDir(D.wind[D.wind.length - 1]);
   if (td != null) {
     const ax = W - 34, ay = 40;
-    h += `<g transform="translate(${ax},${ay}) rotate(${td + 180})"><line y1="18" y2="-12" stroke="var(--ink)" stroke-width="2"/><path d="M0,-20 L-6,-9 L6,-9Z" fill="var(--ink)"/></g><text x="${ax}" y="${ay + 36}" text-anchor="middle">wind (${trueSrc(D.wind[D.wind.length - 1])})</text>`;
+    h += `<g transform="translate(${ax},${ay}) rotate(${td + 180})"><line y1="18" y2="-12" stroke="var(--ink)" stroke-width="2"/><path d="M0,-20 L-6,-9 L6,-9Z" fill="var(--ink)"/></g><text x="${W - 6}" y="${ay + 36}" text-anchor="end">wind (${trueSrc(D.wind[D.wind.length - 1])})</text>`;
   }
   if (!D.anchor_live) h += `<text x="12" y="${H - 8}" style="fill:var(--mute)">Anchor alarm off. Last track, ended ${hm(last[0])}</text>`;
   h += `<g id="pHov"></g>`;
