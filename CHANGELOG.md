@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-08 | Phone and tablet | 2026-12-08d | **Stop all alarms** button moved to the top of the dashboard, next to the clock button, with an on-page Yes/Cancel confirmation that closes by itself after 10 seconds. |
 | 2026-12-08 | Phone and tablet | 2026-12-08c | **Last update tile** only turns red when data that a running alarm or monitor needs is late: GPS for the anchor alarm, wind for the wind alarm or Monitor. Feeds not in use show "(off)". |
 | 2026-12-08 | Phone and tablet | 2026-12-08b | **Anchor alarm Silence fix:** Silence is checked again right after each GPS request, so a tap during a long GPS wait no longer gets one more alarm round. |
 | 2026-12-08 | Phone and tablet | 2026-12-08a | **Dashboard server auto-restart:** while an alarm or Monitor runs, it checks once a minute that the dashboard server is up and restarts it after two failed checks, logging to `~/dash.log`. **Server down warning** on the Last update tile. |

@@ -391,6 +391,9 @@ svg text{fill:var(--mute);font-size:11px}
 .banner{background:#5a1a14;border:1px solid var(--alarm);color:#fff;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-weight:600}
 .ctlmsg{font-size:13px;color:var(--mute);min-height:1.4em}
 .top{display:grid;gap:8px;margin:8px 12px 12px}.toprow{display:flex;gap:8px;align-items:stretch}
+.topbtns{display:flex;flex-direction:column;gap:8px}.topbtns button{flex:1}
+.stopask{background:#2a1512;border:1px solid var(--alarm);border-radius:10px;padding:10px 12px;font-weight:600}
+.stopask .row{margin:8px 0 0}.ctl button.stopyes{background:#8b1e14;border-color:var(--alarm);color:#fff;font-weight:600}
 .ctl.in{margin:0}.grp{border-top:4px solid var(--mute);padding-top:8px}
 .g-wind{border-top-color:var(--wind)}.g-anchor{border-top-color:#b48cf2}.g-wx{border-top-color:var(--hov)}.g-tools{border-top-color:var(--grid)}
 .gh{font-size:18px;font-weight:700;margin:2px 4px 10px;color:var(--ink)}
@@ -407,12 +410,16 @@ svg text{fill:var(--mute);font-size:11px}
 .wxgrid span{color:var(--mute);font-size:13px}
 .wxgrid .warn b{color:var(--hov)}
 </style></head><body>
-<div class="top ctl">
- <div class="toprow"><div class="tile" id="kA" style="flex:1"><span>Last update</span><b id="tAge">--</b><span id="tAgeSub"></span></div><button id="bClock" aria-label="Switch between AM/PM and 24-hour times">AM/PM</button></div>
+<section class="top ctl">
+ <div class="toprow"><div class="tile" id="kA" style="flex:1"><span>Last update</span><b id="tAge">--</b><span id="tAgeSub"></span></div>
+  <div class="topbtns"><button id="bClock" aria-label="Switch between AM/PM and 24-hour times">AM/PM</button><button class="stop" id="bStopAll">Stop all alarms</button></div></div>
+ <div id="stopAsk" class="stopask" hidden><span>Stop the wind and anchor alarms?</span>
+  <div class="row"><button class="stopyes" id="bStopYes">Yes, stop all</button><button id="bStopNo">Cancel</button></div></div>
+ <div class="ctlmsg" aria-live="polite"></div>
  <div id="banner" class="banner" hidden></div>
  <div id="wxBanner" class="wxban" hidden></div>
  <button id="bSil" class="big">Silence all alarms</button>
-</div>
+</section>
 <main>
 <section class="card grp g-wind">
  <h1 class="gh">Wind</h1>
@@ -467,7 +474,7 @@ svg text{fill:var(--mute);font-size:11px}
 <section class="card grp g-tools ctl in">
  <details><summary style="min-height:44px;line-height:44px;cursor:pointer;color:var(--mute)">Setup and tools</summary>
   <div class="ctlmsg" aria-live="polite"></div>
-  <div class="row"><button id="bFix">Fix-IP</button><button id="bBak">Backup</button><button id="bTest">Test alarm</button><button class="stop" id="bStopAll">Stop everything</button></div>
+  <div class="row"><button id="bFix">Fix-IP</button><button id="bBak">Backup</button><button id="bTest">Test alarm</button></div>
   <h2>Calibrate compass <span id="curCal"></span></h2>
   <div class="row"><input id="cTrue" inputmode="decimal" placeholder="bow °T"><button id="bCalT">Calibrate</button><button id="bCalG">Use GPS course</button></div>
   <h2>House Wi-Fi <span id="curHouse"></span></h2>
@@ -830,7 +837,15 @@ zoomBtns();
 $('bFix').onclick = () => busy('Checking the console, a few seconds...', {action: 'fixip'});
 $('bBak').onclick = () => busy('Saving backup...', {action: 'backup'});
 $('bTest').onclick = () => busy('Playing test alarm...', {action: 'test_alarm'});
-$('bStopAll').onclick = () => { if (confirm('Stop the wind and anchor alarms?')) busy('Stopping...', {action: 'stop_all'}); };
+// Stop all alarms: needs a second tap on Yes. The question goes away by itself after 10 seconds.
+let stopTimer = null;
+const stopAsk = show => {
+  $('stopAsk').hidden = !show; $('bStopAll').disabled = show;
+  clearTimeout(stopTimer); if (show) stopTimer = setTimeout(() => stopAsk(false), 10000);
+};
+$('bStopAll').onclick = () => stopAsk(true);
+$('bStopNo').onclick = () => { stopAsk(false); msg(''); };
+$('bStopYes').onclick = () => { stopAsk(false); busy('Stopping...', {action: 'stop_all'}); };
 $('bCalT').onclick = () => { const h = parseFloat($('cTrue').value); if (h >= 0 && h <= 360) busy('Reading compass, keep the phone still...', {action: 'compass_true', h}); else msg("Enter the bow's true heading, 0 to 360"); };
 $('bCalG').onclick = () => busy('Reading compass and GPS, up to a minute...', {action: 'compass_gps'});
 $('bHouse').onclick = () => busy('Reading the Wi-Fi name...', {action: 'house_set'});
@@ -972,7 +987,7 @@ html{scroll-padding-top:10px}
 <li>Wind: tap <b>15 / 10</b>, or <b>10 / 5</b> on a glass-calm night at short scope.</li>
 <li>Anchor: enter the <b>radius</b> (rode out + boat length + about 50 ft). Tap <b>Anchor here</b> while the boat is over the anchor as you drop it, or type the drop position from the chartplotter and tap <b>Anchor at position</b>. After a restart or a Stop, <b>Anchor at last spot</b> brings back the last position and radius (a radius typed in the box replaces the saved one).</li>
 <li>Check the status tiles and swing plot, then sleep. <b>Fit track</b> zooms the plot to just the boat's path, and + and − zoom in steps. Run <b>Anchor Pro</b> too as a second drag check.</li>
-<li>Morning: <b>Setup and tools → Stop everything</b>, or tap Monitor for the run home.</li>
+<li>Morning: <b>Stop all alarms</b> (top of the page, then Yes), or tap Monitor for the run home.</li>
 </ol></section>
 
 <section id="tablet"><h2>Tablets</h2><ul>
