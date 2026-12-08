@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-07 | Phone and tablet | 2026-12-07m | **12 h / 24 h / 48 h buttons** for the weather charts, remembered on each device. |
 | 2026-12-07 | Phone and tablet | 2026-12-07l | **Opens in Monitor** when the dashboard starts and no wind script is running. **Pressure tile** shows the 3-hour and last-hour change, "speeding up", and a plain-language outlook. |
 | 2026-12-07 | Phone and tablet | 2026-12-07k | **New anchoring starts a fresh track** unless the position is exactly the same. The installer clears leftover alarm files and stops the watchdog when no alarms are running, so updating no longer sets off a watchdog alarm. |
 | 2026-12-07 | Phone and tablet | 2026-12-07j | **Max gust tile** counts from when the current anchor spot was set, like Farthest swing. |

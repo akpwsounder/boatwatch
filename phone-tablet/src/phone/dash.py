@@ -325,7 +325,7 @@ def control(f):
         return "Wind alarm stopped" if a == "stop_wind" else "Anchor alarm stopped"
     return "Unknown action"
 
-def data():
+def data(wxh=HOURS):
     # Every chart covers the last HOURS across all log files, so trends carry through
     # stops, restarts and Monitor. The page picks out the current anchor spot for the swing plot.
     anchor = read_rows("anchor", ["lat", "lon", "accuracy_ft", "dist_ft",
@@ -335,16 +335,20 @@ def data():
         "wind": read_rows("wind", ["wind_kt", "gust_kt", "wind_dir", "true_dir", "true_kt", "true_gust_kt", "sog_kt", "heading_src"]),
         "anchor": anchor,
         "anchor_live": bool(anchor) and running("anchor.py") and time.time() - anchor[-1][0] <= 600,
-        "wx": wx_rows(),
+        "wx": wx_rows(wxh),
+        "wx_step": WX_STEP.get(wxh, WX_STEP[HOURS]),
     }
 
-_wx = {"t": 0, "rows": []}
+_wx = {}
+WX_STEP = {12: 120, 24: 240, 48: 480}   # chart window (hours) -> seconds between points
 
-def wx_rows():
+def wx_rows(hours=HOURS):
     """Pressure, air temperature and dew point for the last HOURS, one point every 2 minutes."""
-    if time.time() - _wx["t"] > 60:
-        _wx["rows"], _wx["t"] = weather.chart_rows(HOURS), time.time()
-    return _wx["rows"]
+    hours = hours if hours in WX_STEP else HOURS
+    c = _wx.get(hours)
+    if not c or time.time() - c[0] > 60:
+        c = _wx[hours] = (time.time(), weather.chart_rows(hours, WX_STEP[hours]))
+    return c[1]
 
 PAGE = r'''<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -442,8 +446,9 @@ svg text{fill:var(--mute);font-size:11px}
    <div><span>Humidity</span><b id="wH">--</b><span id="wR"></span></div>
    <div id="kC"><span>Cabin (console)</span><b id="wC">--</b><span id="wCh"></span></div>
   </div>
-  <h2>Pressure, mb, last 12 h</h2><div class="ts"><svg class="f" id="tsP"></svg></div>
-  <h2>Air and dew point, °F</h2><div class="ts"><svg class="f" id="tsT"></svg></div>
+  <div class="ctl row" id="wxhBtns" style="margin:8px 0 2px;align-items:center"><span style="color:var(--mute);font-size:14px">Weather charts:</span><button data-h="12">12 h</button><button data-h="24">24 h</button><button data-h="48">48 h</button></div>
+  <h2>Pressure, mb, last <span class="wxh">12</span> h</h2><div class="ts"><svg class="f" id="tsP"></svg></div>
+  <h2>Air and dew point, °F, last <span class="wxh">12</span> h</h2><div class="ts"><svg class="f" id="tsT"></svg></div>
   <div class="legend" style="margin-top:-4px"><span><span class="sw" style="background:var(--ink)"></span>air</span><span><span class="sw" style="background:var(--gust)"></span>dew point</span><span>Lines close together: fog likely</span></div>
  </section>
 </main>
@@ -457,6 +462,7 @@ const S = {};
 $('ramp').style.background = 'linear-gradient(90deg,' + RAMP.join(',') + ')';
 const pad = n => String(n).padStart(2, '0');
 const hm = t => { const d = new Date(t * 1000); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+const dayhm = t => ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][new Date(t * 1000).getDay()] + ' ' + hm(t);
 const r0 = v => v == null ? '--' : String(Math.round(v));
 const compass = d => ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'][Math.round((((d % 360) + 360) % 360) / 22.5) % 16];
 const col = g => g == null ? '#4a5a6e' : RAMP[Math.round(Math.max(0, Math.min(1, g / GMAX)) * (RAMP.length - 1))];
@@ -576,13 +582,13 @@ function drawTS(id, series, hline, auto) {
   for (let v = y0; v <= ymax + 1e-9; v += ys)
     h += `<line x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--grid)"/><text x="${L - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${Math.round(v)}</text>`;
   const span = t1 - t0, n = W < 420 ? 3 : 5;
-  for (let j = 0; j <= n; j++) { const t = t0 + span * j / n; h += `<text x="${X(t).toFixed(1)}" y="${H - 4}" text-anchor="${j == 0 ? 'start' : j == n ? 'end' : 'middle'}">${hm(t)}</text>`; }
+  for (let j = 0; j <= n; j++) { const t = t0 + span * j / n; h += `<text x="${X(t).toFixed(1)}" y="${H - 4}" text-anchor="${j == 0 ? 'start' : j == n ? 'end' : 'middle'}">${span > 20 * 3600 ? dayhm(t) : hm(t)}</text>`; }
   if (hline) h += `<line x1="${L}" x2="${W - R}" y1="${Y(hline).toFixed(1)}" y2="${Y(hline).toFixed(1)}" stroke="var(--alarm)" stroke-width="1.5" stroke-dasharray="6 5"/>`;
   for (const se of series) {
     let d = '', prev = null;
     for (const r of se.rows) {
       if (r[se.i] == null) { prev = null; continue; }
-      d += (prev == null || r[0] - prev > GAP ? 'M' : 'L') + X(r[0]).toFixed(1) + ',' + Y(r[se.i]).toFixed(1);
+      d += (prev == null || r[0] - prev > (se.gap || GAP) ? 'M' : 'L') + X(r[0]).toFixed(1) + ',' + Y(r[se.i]).toFixed(1);
       prev = r[0];
     }
     h += `<path d="${d}" fill="none" stroke="${se.c}" stroke-width="2" stroke-linejoin="round"/>`;
@@ -614,7 +620,7 @@ function setHover(t) {
     if (t == null || t < st.t0 - 120 || t > st.t1 + 120) { g.innerHTML = ''; continue; }
     let h = `<line x1="${st.X(t).toFixed(1)}" x2="${st.X(t).toFixed(1)}" y1="0" y2="${$(id).clientHeight - 20}" stroke="var(--hov)" stroke-width="1"/>`;
     for (const se of st.series) {
-      const r = nearest(se.rows, t, 120);
+      const r = nearest(se.rows, t, se.tol || 120);
       if (r && r[se.i] != null) h += `<circle cx="${st.X(r[0]).toFixed(1)}" cy="${st.Y(r[se.i]).toFixed(1)}" r="4" fill="${se.c}" stroke="var(--panel)" stroke-width="2"/>`;
     }
     g.innerHTML = h;
@@ -624,7 +630,7 @@ function setHover(t) {
   let txt = hm(t) + '  ';
   if (w) { const td = trueDir(w); txt += `wind ${r0(w[1])} kt, gust ${r0(w[2])} kt` + (td != null ? ` from ${compass(td)} (${trueSrc(w)})` : w[3] != null ? `, ${relText(w[3])}` : '') + '.  '; }
   if (a) txt += `${r0(a[4])} ft from anchor.  `;
-  const p = nearest(D.wx || [], t, 300);
+  const p = nearest(D.wx || [], t, Math.max(300, D.wx_step || 0));
   if (p) txt += `${p[1].toFixed(1)} mb, air ${r0(p[2])}°F, dew point ${r0(p[3])}°F.`;
   ro.textContent = txt;
 }
@@ -670,13 +676,21 @@ function drawAll() {
   drawTS('tsW', [{rows: D.wind, i: 1, c: 'var(--wind)'}, {rows: D.wind, i: 2, c: 'var(--gust)'}]);
   const la = D.anchor[D.anchor.length - 1];
   drawTS('tsD', [{rows: D.anchor, i: 4, c: 'var(--ink)'}], la ? la[7] : null);
-  drawTS('tsP', [{rows: D.wx || [], i: 1, c: 'var(--hov)'}], null, true);
-  drawTS('tsT', [{rows: D.wx || [], i: 2, c: 'var(--ink)'}, {rows: D.wx || [], i: 3, c: 'var(--gust)'}], null, true);
+  const ws = D.wx_step || 120, wo = {gap: Math.max(GAP, ws * 3), tol: ws};
+  drawTS('tsP', [Object.assign({rows: D.wx || [], i: 1, c: 'var(--hov)'}, wo)], null, true);
+  drawTS('tsT', [Object.assign({rows: D.wx || [], i: 2, c: 'var(--ink)'}, wo), Object.assign({rows: D.wx || [], i: 3, c: 'var(--gust)'}, wo)], null, true);
   setHover(hoverT);
+}
+// Weather chart window, remembered on this device
+let WXH = 12;
+try { const v = parseInt(localStorage.getItem('bwWxh')); if ([12, 24, 48].includes(v)) WXH = v; } catch (e) {}
+function wxhBtns() {
+  document.querySelectorAll('#wxhBtns [data-h]').forEach(b => b.classList.toggle('on', +b.dataset.h === WXH));
+  document.querySelectorAll('.wxh').forEach(e => { e.textContent = WXH; });
 }
 async function load() {
   try {
-    const r = await fetch('/data', {cache: 'no-store'});
+    const r = await fetch('/data?wxh=' + WXH, {cache: 'no-store'});
     D = await r.json(); fetchedAt = Date.now();
     tiles(); drawAll();
   } catch (e) {
@@ -686,6 +700,12 @@ async function load() {
 }
 const ro = new ResizeObserver(() => drawAll());
 for (const id of ['plot', 'tsW', 'tsD', 'tsP', 'tsT']) ro.observe($(id));
+wxhBtns();
+$('wxhBtns').onclick = e => {
+  const b = e.target.closest('[data-h]'); if (!b) return;
+  WXH = +b.dataset.h; try { localStorage.setItem('bwWxh', WXH); } catch (e) {}
+  wxhBtns(); load();
+};
 load();
 setInterval(load, 5000);
 const LIMS = [[10,5],[15,10],[20,15],[25,20],[30,25]];
@@ -904,6 +924,7 @@ html{scroll-padding-top:10px}
 <li><b>Fog</b>: when air temperature gets within 4°F of the dew point and is closing, in wind under 10 kt. Within 2°F with humidity 97% or more: fog or drizzle likely. Humidity sensors are slow near 100%, so treat it as a hint.</li>
 <li><b>Freezing spray</b>: air 28°F or colder with sustained wind of 17 kt or more. Also spoken once.</li>
 <li><b>Pressure tile</b>, change over 3 hours: under 0.5 mb steady. Falling 0.5 to 1.5 slowly, 1.5 to 3 falling (wind may build in 12 to 24 h), 3 to 4 steadily (wind likely within 12 h), 4 to 6 fast (strong wind in 6 to 12 h), 6 or more very fast (gale possible). Rising 0.5 to 1.5 slowly (settling), 1.5 to 4 rising (clearing, gusty shift), 4 or more fast (strong gusts behind a front). "Speeding up" means the last hour fell or rose faster than the 3-hour pace. The number itself matters less than the change: 1013 mb is average, the 990s or lower is a deep low.</li>
+<li>The <b>12 h / 24 h / 48 h</b> buttons above the weather charts change how far back pressure and air/dew point go. Use 24 or 48 h to spot a slow, steady fall that looks mild over 3 hours. Gaps are times no wind script was running.</li>
 <li>The pressure trend needs 3 hours of readings, from the wind alarm or Monitor. Each advisory sounds at most once an hour. Change the levels at the top of <code>weather.py</code>.</li>
 </ul></section>
 
@@ -993,7 +1014,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = json.dumps(status()).encode()
             ctype = "application/json"
         elif self.path.startswith("/data"):
-            body = json.dumps(data(), separators=(",", ":")).encode()
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            try:
+                wxh = int(q.get("wxh", [HOURS])[0])
+            except ValueError:
+                wxh = HOURS
+            body = json.dumps(data(wxh), separators=(",", ":")).encode()
             ctype = "application/json"
         else:
             body = PAGE.encode()
