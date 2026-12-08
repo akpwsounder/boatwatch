@@ -187,15 +187,20 @@ alarming = False
 max_d = 0
 status("Anchor waiting", "Waiting for GPS. Radius %d ft" % radius_ft)
 
-while True:
-    open(HB, "w").close()
+def check_ack(quiet_until, rounds):
+    """Silence tapped: quiet for SNOOZE_MIN. Checked before and after each GPS read,
+    because a read with no signal can take up to a minute."""
     if os.path.exists(ACK):
         os.remove(ACK)
         alarm_state(None)
-        quiet_until = time.time() + SNOOZE_MIN * 60
-        rounds = 0
         run("termux-notification-remove", "anchoralarm")
         print("Silenced for %d minutes" % SNOOZE_MIN, flush=True)
+        return time.time() + SNOOZE_MIN * 60, 0
+    return quiet_until, rounds
+
+while True:
+    open(HB, "w").close()
+    quiet_until, rounds = check_ack(quiet_until, rounds)
     try:
         r = float(open(RADIUS_FILE).read())
         if r != radius_ft:
@@ -204,6 +209,7 @@ while True:
     except (OSError, ValueError):
         pass
     fix = get_fix()
+    quiet_until, rounds = check_ack(quiet_until, rounds)
     now = time.time()
     reason = None
     if fix and fix[2] <= MAX_ACC_M:
