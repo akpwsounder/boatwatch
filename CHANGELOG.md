@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-08 | Phone and tablet | 2026-12-08a | **Dashboard server auto-restart:** while an alarm or Monitor runs, it checks once a minute that the dashboard server is up and restarts it after two failed checks, logging to `~/dash.log`. **Server down warning** on the Last update tile. |
 | 2026-12-07 | Phone and tablet | 2026-12-07t | The dashboard decides the anchor alarm is on from its anchor position and a fresh heartbeat, not from GPS rows or process names, so a poor GPS fix no longer makes it look off. |
 | 2026-12-07 | Phone and tablet | 2026-12-07s | **Dashboard reorganized** into Wind, Anchor and Weather sections with tiles, and a Last update tile at the top. |
 | 2026-12-07 | Phone and tablet | 2026-12-07r | **Tap a chart** for a pop-up with the day, time and values, kept inside the chart. |

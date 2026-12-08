@@ -1,4 +1,4 @@
-import os, subprocess
+import os, subprocess, threading, time
 HOME = os.path.expanduser("~")
 NAMES = ["wind", "anchor"]
 
@@ -51,3 +51,36 @@ def refresh():
             subprocess.run(["termux-notification-remove", "boatstatus"], timeout=30)
     except Exception as e:
         print("status update failed:", e, flush=True)
+
+
+DASH_CHECK_SEC = 60   # how often the wind and anchor alarms check that the dashboard server is up
+
+def _dash_running():
+    return subprocess.run(["pgrep", "-f", "dash.py"], capture_output=True).returncode == 0
+
+def _dash_keeper():
+    missing = 0
+    while True:
+        time.sleep(DASH_CHECK_SEC)
+        try:
+            if _dash_running():
+                missing = 0
+                continue
+            missing += 1
+            if missing < 2:   # gone on two checks in a row, so a restart by hand isn't interrupted
+                continue
+            missing = 0
+            if subprocess.run(["pgrep", "-f", "dash.py"], capture_output=True).returncode == 0:
+                continue
+            log = open(os.path.join(HOME, "dash.log"), "a")
+            log.write(time.strftime("%Y-%m-%d %H:%M:%S") + " dashboard server was not running, restarted\n")
+            log.flush()
+            subprocess.Popen(["python", os.path.join(HOME, "dash.py")], stdout=log, stderr=log,
+                             stdin=subprocess.DEVNULL, start_new_session=True)
+            print(time.strftime("%I:%M:%S %p").lstrip("0"), "dashboard server restarted", flush=True)
+        except Exception as e:
+            print("dashboard check failed:", e, flush=True)
+
+def keep_dash_running():
+    """Restart the dashboard server (dash.py) if Android or a crash stops it."""
+    threading.Thread(target=_dash_keeper, daemon=True).start()

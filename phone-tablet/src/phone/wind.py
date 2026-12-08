@@ -217,6 +217,7 @@ def wx_loop():
 boatstatus.session_volume(VOLUME)
 threading.Thread(target=alarm_loop, daemon=True).start()
 threading.Thread(target=wx_loop, daemon=True).start()
+boatstatus.keep_dash_running()
 show_status("Wind waiting", "Waiting for station data. %s" % LIMITS)
 print("Listening on port %d. %s" % (PORT, LIMITS), flush=True)
 http.server.ThreadingHTTPServer(("", PORT), Handler).serve_forever()

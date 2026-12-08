@@ -178,6 +178,7 @@ open(RADIUS_FILE, "w").write(str(radius_ft))
 open(os.path.expanduser("~/.anchor_pos"), "w").write("%.7f %.7f" % (lat, lon))   # for the dashboard
 save_last(lat, lon, radius_ft)
 boatstatus.session_volume(VOLUME)
+boatstatus.keep_dash_running()
 outside = 0
 last_good = time.time()
 quiet_until = 0

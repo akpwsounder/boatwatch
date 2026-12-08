@@ -485,6 +485,7 @@ const $ = id => document.getElementById(id);
 const RAMP = ['#1b64be','#257de0','#338ced','#519ced','#84b9f3','#b6d5f8','#e6f1fe'];
 const GMAX = 25, FTDEG = 364320, GAP = 300;
 let D = {wind: [], anchor: [], now: 0}, hoverT = null, fetchedAt = Date.now();
+let downSince = null, fails = 0;   // dashboard server not answering
 const S = {};
 $('ramp').style.background = 'linear-gradient(90deg,' + RAMP.join(',') + ')';
 const pad = n => String(n).padStart(2, '0');
@@ -711,6 +712,12 @@ function tiles() {
   ages();
 }
 function ages() {
+  if (downSince) {
+    $('tAge').textContent = 'Server down';
+    $('tAgeSub').textContent = 'Dashboard server not answering since ' + hm(downSince) + '. Restarts on its own within 2 min, or tap Boat-Watch';
+    $('kA').classList.add('warn');
+    return;
+  }
   const now = D.now + (Date.now() - fetchedAt) / 1000;
   const lw = D.wind[D.wind.length - 1], la = lastSpot();
   const aw = lw ? now - lw[0] : null, aa = la ? now - la[0] : null;
@@ -741,10 +748,12 @@ async function load() {
   try {
     const r = await fetch('/data?wxh=' + WXH, {cache: 'no-store'});
     D = await r.json(); fetchedAt = Date.now();
+    fails = 0; downSince = null;
     tiles(); drawAll();
   } catch (e) {
-    $('tAgeSub').textContent = 'dashboard server not reachable';
-    $('kA').classList.add('warn');
+    fails++;
+    if (fails >= 2 && !downSince) downSince = fetchedAt / 1000;   // last time it answered
+    ages();
   }
 }
 const ro = new ResizeObserver(() => drawAll());
