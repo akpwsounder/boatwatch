@@ -98,10 +98,10 @@ def handle(fields):
         extra += " House Wi-Fi, bow fixed at %d°." % nav.HOUSE_HEADING
     if tw and not tw["calibrated"]:
         extra += " Compass not calibrated."
-    print(time.strftime("%H:%M:%S"), "wind", fmt(w), "kt, gust", fmt(g), "kt",
+    print(time.strftime("%I:%M:%S %p").lstrip("0"), "wind", fmt(w), "kt, gust", fmt(g), "kt",
           ("from %s (%d)" % (nav.compass(tw["dir"]), tw["dir"])) if tw else "", flush=True)
     show_status(title, "Max gust %s kt. %s. Updated %s.%s"
-                % (fmt(mg), LIMITS, time.strftime("%H:%M"), extra))
+                % (fmt(mg), LIMITS, time.strftime("%I:%M %p").lstrip("0"), extra))
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
@@ -204,7 +204,7 @@ def wx_loop():
         if new:
             for a in new:
                 sounded[a[0]] = now
-            print(time.strftime("%H:%M:%S"), "weather advisory:", text, flush=True)
+            print(time.strftime("%I:%M:%S %p").lstrip("0"), "weather advisory:", text, flush=True)
             run("termux-notification-remove", "wxadvisory")
             run(*(base + ["--sound"]))
             speak = [WX_SPEAK[a[0]] for a in new if a[0] in WX_SPEAK]

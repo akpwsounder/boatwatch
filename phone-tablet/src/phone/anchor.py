@@ -126,7 +126,7 @@ if not resumed:
   if last:
       print("Or type L for the last anchor spot: %s %s, radius %d ft, set %s."
             % (ddm(last[0], "N", "S"), ddm(last[1], "E", "W"), last[2],
-               time.strftime("%b %d %H:%M", time.localtime(last[3]))))
+               time.strftime("%b %d %I:%M %p", time.localtime(last[3])).replace(" 0", " ")))
   while True:
       s = input("Anchor position: ").strip()
       if not s:
@@ -213,11 +213,11 @@ while True:
         boatlog.log("anchor", ["lat", "lon", "accuracy_ft", "dist_ft", "anchor_lat", "anchor_lon", "radius_ft"],
                     [round(fix[0], 6), round(fix[1], 6), boatlog.num(fix[2] * FT), boatlog.num(d_ft),
                      round(lat, 6), round(lon, 6), radius_ft])
-        print(time.strftime("%H:%M:%S"), "%d ft from anchor, GPS +/- %d ft"
+        print(time.strftime("%I:%M:%S %p").lstrip("0"), "%d ft from anchor, GPS +/- %d ft"
               % (d_ft, fix[2] * FT), flush=True)
         status("Anchor %d ft (limit %d)" % (d_ft, radius_ft),
                "Max %d ft. GPS +/- %d ft. Updated %s"
-               % (max_d, fix[2] * FT, time.strftime("%H:%M")))
+               % (max_d, fix[2] * FT, time.strftime("%I:%M %p").lstrip("0")))
         if outside >= CONFIRM:
             reason = "Dragging. %d feet from anchor" % d_ft
     elif now - last_good > GPS_LOST_MIN * 60:

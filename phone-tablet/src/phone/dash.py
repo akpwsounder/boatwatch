@@ -461,7 +461,7 @@ let D = {wind: [], anchor: [], now: 0}, hoverT = null, fetchedAt = Date.now();
 const S = {};
 $('ramp').style.background = 'linear-gradient(90deg,' + RAMP.join(',') + ')';
 const pad = n => String(n).padStart(2, '0');
-const hm = t => { const d = new Date(t * 1000); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+const hm = t => { const d = new Date(t * 1000), h = d.getHours(); return (h % 12 || 12) + ':' + pad(d.getMinutes()) + (h < 12 ? ' AM' : ' PM'); };
 const dayhm = t => ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][new Date(t * 1000).getDay()] + ' ' + hm(t);
 const r0 = v => v == null ? '--' : String(Math.round(v));
 const compass = d => ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'][Math.round((((d % 360) + 360) % 360) / 22.5) % 16];
@@ -750,7 +750,7 @@ let LAST = null;
 $('bLast').onclick = () => {
   if (!LAST) { msg('No saved anchor spot yet'); return; }
   const typed = parseFloat($('aRad').value), r = typed > 0 ? typed : LAST.radius;
-  const when = new Date(LAST.t * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'});
+  const when = new Date(LAST.t * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true});
   const far = LAST.dist_ft == null ? '' : '\nBoat is ' + LAST.dist_ft + ' ft from it now.';
   if (confirm('Restart the anchor alarm at the last spot?\n' + LAST.text + '\nRadius ' + Math.round(r) + ' ft, set ' + when + '.' + far))
     busy('Starting anchor alarm...', {action: 'anchor_last', r});

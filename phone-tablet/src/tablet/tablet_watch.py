@@ -95,7 +95,7 @@ while True:
         if alarms:
             title = "ALARM: " + "; ".join("%s %s" % (k, v) for k, v in alarms.items())
             content = "Sounding on the phone. Tap Silence alarms to quiet it.\n" + content
-        content += "\nUpdated %s, phone %s" % (time.strftime("%H:%M"), ip)
+        content += "\nUpdated %s, phone %s" % (time.strftime("%I:%M %p").lstrip("0"), ip)
     else:
         title, content = "Not connected to the boat phone", "Check the hotspot and that an alarm or the dashboard is running on the phone. Retrying."
     if (title, content) != last:

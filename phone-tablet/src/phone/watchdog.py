@@ -86,7 +86,7 @@ while True:
     if active and now >= pause_until:
         reason = ". ".join(active)
         alarm_state(reason)
-        print(time.strftime("%H:%M:%S"), reason, flush=True)
+        print(time.strftime("%I:%M:%S %p").lstrip("0"), reason, flush=True)
         if rounds == 0:
             run(*BAND_TIMER)
         alarming = True
