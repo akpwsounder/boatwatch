@@ -4,15 +4,10 @@ import settings
 # Compass heading and true wind for a phone lying flat with its top toward the bow.
 OFFSET_FILE = os.path.expanduser("~/.compass_offset")
 GPS_FILE = os.path.expanduser("~/.gps_latest")
-MAX_TILT = 25           # ignore compass readings when the phone is tilted more than this
-MIN_SOG = 0.7           # knots; slower than this counts as stopped (GPS noise)
 KT = 1.943844           # m/s to knots
-SMOOTH_SEC = 60         # average true wind over this many seconds when moving
-TURN_DEG = 15           # course change between GPS fixes that counts as turning
-TURN_HOLD = 20          # seconds to hold the last value after a turn
 HOUSE_FILE = os.path.expanduser("~/.house_wifi")   # house Wi-Fi name, set from the dashboard
-HOUSE_HEADING = 90.0    # on the house Wi-Fi the bow is taken as pointing due east, compass ignored
-HOUSE_CHECK_SEC = 60    # how often to check which Wi-Fi the phone is on
+# Compass tilt limit, house Wi-Fi heading, true wind smoothing and the GPS waits are in
+# settings.py, changeable from the dashboard (Setup and tools > Settings).
 
 def _run(cmd, timeout):
     try:
@@ -82,7 +77,6 @@ def read_offset():
 def save_offset(off):
     open(OFFSET_FILE, "w").write("%.1f" % off)
 
-LAST_FIX_SEC = 30   # a "last known" GPS fix this recent counts when a new request gets no answer
 
 def _fix(out):
     try:
@@ -96,13 +90,13 @@ def _fix(out):
         return None, None
 
 def gps_fix():
-    g, d = _fix(_run(["termux-location", "-p", "gps", "-r", "once"], 45))
+    g, d = _fix(_run(["termux-location", "-p", "gps", "-r", "once"], settings.get("gps_wait_sec")))
     if g:
         return g
     # Android sometimes leaves a single GPS request unanswered even with a good signal.
     # Its last known fix is fine when it is recent.
     g, d = _fix(_run(["termux-location", "-p", "gps", "-r", "last"], 15))
-    if g and d.get("elapsedMs") is not None and d["elapsedMs"] <= LAST_FIX_SEC * 1000:
+    if g and d.get("elapsedMs") is not None and d["elapsedMs"] <= settings.get("last_fix_sec") * 1000:
         return g
     return None
 
@@ -199,16 +193,16 @@ class Nav:
         while True:                     # compass every 5 seconds, never waits on GPS
             if time.time() >= next_house:
                 was, self.house = self.house, at_house()
-                next_house = time.time() + HOUSE_CHECK_SEC
+                next_house = time.time() + settings.get("house_check_sec")
                 if self.house != was:
-                    print("House Wi-Fi: bow fixed at %d°, compass ignored" % HOUSE_HEADING if self.house
+                    print("House Wi-Fi: bow fixed at %d°, compass ignored" % settings.get("house_heading") if self.house
                           else "Off the house Wi-Fi: using the compass", flush=True)
             if self.house:
-                self.heading, self.htime = HOUSE_HEADING, time.time()
+                self.heading, self.htime = settings.get("house_heading"), time.time()
                 time.sleep(5)
                 continue
             h = magnetic_heading()
-            if h and h[1] <= MAX_TILT:
+            if h and h[1] <= settings.get("compass_max_tilt"):
                 off, self.calibrated = read_offset()
                 self.heading = (h[0] + off) % 360
                 self.htime = time.time()
@@ -222,8 +216,8 @@ class Nav:
                 if g:
                     write_gps(g)
             if g and g.get("speed_kt") and g["speed_kt"] >= 2 and g.get("bearing") is not None:
-                if self.prev_cog is not None and abs(wrap(g["bearing"] - self.prev_cog)) > TURN_DEG:
-                    self.turn_until = time.time() + TURN_HOLD
+                if self.prev_cog is not None and abs(wrap(g["bearing"] - self.prev_cog)) > settings.get("turn_deg"):
+                    self.turn_until = time.time() + settings.get("turn_hold_sec")
                 self.prev_cog = g["bearing"]
             self.gps = g
             time.sleep(10)
@@ -234,11 +228,11 @@ class Nav:
         now = time.time()
         sog, cog = 0.0, 0.0
         g = self.gps
-        if g and g.get("speed_kt") is not None and g["speed_kt"] >= MIN_SOG and g.get("bearing") is not None:
+        if g and g.get("speed_kt") is not None and g["speed_kt"] >= settings.get("min_sog_kt") and g.get("bearing") is not None:
             sog, cog = g["speed_kt"], g["bearing"]
         if self.house:                                # at the house: fixed bow, not moving
             sog, cog = 0.0, 0.0
-            hdg, src, cal = HOUSE_HEADING, "house", True
+            hdg, src, cal = settings.get("house_heading"), "house", True
         elif sog >= settings.get("gps_heading_kt"):   # fast: use GPS course as heading
             hdg, src, cal = cog, "gps", True          # at speed the boat goes where it points
         elif self.heading is not None and now - self.htime <= 60:
@@ -249,7 +243,7 @@ class Nav:
         gs = combine(hdg, awa, gust, sog, cog)[1] if gust is not None else None
         res = {"heading": hdg, "dir": d, "speed": s, "gust": gs, "sog": sog,
                "cog": cog if sog else None, "calibrated": cal, "src": src, "turning": False}
-        if sog < MIN_SOG:                              # stopped: no smoothing needed
+        if sog < settings.get("min_sog_kt"):                              # stopped: no smoothing needed
             self.hist.clear()
             self.last = res
             return res
@@ -260,7 +254,7 @@ class Nav:
                 return held
             return None
         self.hist.append((now, -s * math.sin(math.radians(d)), -s * math.cos(math.radians(d)), gs))
-        while self.hist and now - self.hist[0][0] > SMOOTH_SEC:
+        while self.hist and now - self.hist[0][0] > settings.get("true_wind_smooth_sec"):
             self.hist.popleft()
         vx = sum(h[1] for h in self.hist) / len(self.hist)
         vy = sum(h[2] for h in self.hist) / len(self.hist)

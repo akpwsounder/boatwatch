@@ -5,10 +5,6 @@ import boatlog, settings
 # These are heads-ups, not alarms: they show on the dashboard and as a phone notification.
 # Set any threshold to None to turn that advisory off.
 # Pressure and freezing spray levels are in settings.py, changeable from the dashboard.
-FOG_SPREAD_F = 4.0         # temperature minus dew point at or below this, and shrinking: fog possible
-FOG_LIKELY_SPREAD_F = 2.0  # spread at or below this with humidity 97%+: fog or drizzle likely
-FOG_MAX_WIND_KT = 10.0     # fog advisories only in lighter wind than this
-CABIN_LOW_F = None         # cabin (console) temperature warning, like 35.0; None = off
 
 MB_PER_INHG = 33.8639
 COLS = ["wind_kt", "baro_inhg", "temp_f", "humidity", "temp_in_f", "humidity_in", "rain_rate_in"]
@@ -87,15 +83,16 @@ def analyze(rows, now=None):
             adv.append(["press_fall", "pressure", "Pressure falling fast, %.1f mb in 3 h. Strong wind likely in the next 6 to 12 h." % -ch3])
         elif ch3 >= settings.get("press_rise_mb"):
             adv.append(["press_rise", "pressure", "Pressure rising fast, +%.1f mb in 3 h. Gusty wind often follows a front." % ch3])
-    calm = wind is None or wind < FOG_MAX_WIND_KT
+    calm = wind is None or wind < settings.get("fog_max_wind_kt")
     if spread is not None and calm:
-        if FOG_LIKELY_SPREAD_F and spread <= FOG_LIKELY_SPREAD_F and (rh or 0) >= 97:
+        if spread <= settings.get("fog_likely_spread_f") and (rh or 0) >= 97:
             adv.append(["fog2", "fog", "Fog or drizzle likely. Air %.0f°F, dew point %.0f°F, humidity %.0f%%." % (temp, dew, rh)])
-        elif FOG_SPREAD_F and spread <= FOG_SPREAD_F and spread_1h is not None and spread < spread_1h - 0.5:
+        elif spread <= settings.get("fog_spread_f") and spread_1h is not None and spread < spread_1h - 0.5:
             adv.append(["fog", "fog", "Fog possible. Temperature is %.0f°F above the dew point and closing." % spread])
     if temp is not None and wind is not None and temp <= settings.get("spray_temp_f") and wind >= settings.get("spray_wind_kt"):
         adv.append(["spray", "spray", "Freezing spray possible. Air %.0f°F, wind %.0f kt." % (temp, wind)])
-    if CABIN_LOW_F is not None and t_in is not None and t_in <= CABIN_LOW_F:
+    cabin = settings.get("cabin_low_f")
+    if cabin is not None and t_in is not None and t_in <= cabin:
         adv.append(["cabin", "cabin", "Cabin (console) temperature %.0f°F. Water lines could freeze." % t_in])
 
     r = lambda v, n=1: None if v is None else round(v, n)

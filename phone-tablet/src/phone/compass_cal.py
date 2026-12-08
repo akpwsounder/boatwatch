@@ -1,6 +1,6 @@
 import subprocess, json, time, os, sys
 sys.path.insert(0, os.path.expanduser("~"))
-import nav
+import nav, settings
 
 # One-time compass calibration. Phone flat, top toward the bow, in its usual spot.
 def dialog(kind, title, hint=""):
@@ -25,7 +25,7 @@ subprocess.run(["termux-toast", "Reading compass, keep the phone still..."])
 hs = []
 for i in range(6):
     h = nav.magnetic_heading()
-    if h and h[1] <= nav.MAX_TILT:
+    if h and h[1] <= settings.get("compass_max_tilt"):
         hs.append(h[0])
     time.sleep(1)
 if len(hs) < 3:

@@ -3,10 +3,14 @@ sys.path.insert(0, os.path.expanduser("~"))
 import boatlog, nav, weather, settings
 
 PORT = 8081
-HOURS = 12   # how much history the dashboard shows
+WX_HOURS = 12   # weather charts open at 12 hours (12, 24 or 48 with the buttons)
+
+def hours():
+    """Hours of wind, distance and swing track the dashboard shows (a setting)."""
+    return settings.get("chart_hours")
 
 def read_rows(kind, cols, newest_only=False, since=None):
-    cutoff = since if since is not None else time.time() - HOURS * 3600
+    cutoff = since if since is not None else time.time() - hours() * 3600
     rows = []
     files = [p for p in glob.glob(os.path.join(boatlog._dir(), kind + "_*.csv"))
              if os.path.getmtime(p) >= cutoff]
@@ -40,14 +44,18 @@ def read_rows(kind, cols, newest_only=False, since=None):
 # the lines added since the last read.
 _logs = {}                  # (file, columns) -> {"pos": bytes read, "idx": column positions, "rows": [...]}
 _log_lock = threading.Lock()
+_logs_hours = [None]
 
 def log_rows(kind, cols, after=None):
-    """Rows from the last HOURS of `kind` logs: [unix, col1, col2, ...], oldest first.
+    """Rows from the last hours() of `kind` logs: [unix, col1, col2, ...], oldest first.
     With `after`, only rows logged after that unix time."""
-    cutoff = time.time() - HOURS * 3600
+    cutoff = time.time() - hours() * 3600
     cols = tuple(cols)
     out, seen = [], set()
     with _log_lock:
+        if _logs_hours[0] != hours():          # history setting changed: read the files again
+            _logs.clear()
+            _logs_hours[0] = hours()
         for p in glob.glob(os.path.join(boatlog._dir(), kind + "_*.csv")):
             try:
                 st = os.stat(p)
@@ -89,7 +97,7 @@ def log_rows(kind, cols, after=None):
             out.extend(rows if after is None else [r for r in rows if r[0] > after])
         for key in [k for k in _logs if k[1] == cols and k not in seen
                     and os.path.basename(k[0]).startswith(kind + "_")]:
-            del _logs[key]                               # file is now older than HOURS
+            del _logs[key]                               # file is now older than the history shown
     out.sort(key=lambda x: x[0])
     return out
 
@@ -291,7 +299,7 @@ def control2(f):
             return ("Could not read the Wi-Fi name. Connect the phone to the house Wi-Fi, "
                     "and check Termux:API has location allowed and location is on.")
         nav.save_house(s)
-        return "House Wi-Fi set to %s. On it, the bow is taken as %d° and the compass is ignored (within a minute)." % (s, nav.HOUSE_HEADING)
+        return "House Wi-Fi set to %s. On it, the bow is taken as %d° and the compass is ignored (within a minute)." % (s, settings.get("house_heading"))
     if a == "house_clear":
         nav.save_house(None)
         return "House Wi-Fi cleared. The compass is always used."
@@ -299,7 +307,7 @@ def control2(f):
         hs = []
         for i in range(4):
             h = nav.magnetic_heading()
-            if h and h[1] <= nav.MAX_TILT:
+            if h and h[1] <= settings.get("compass_max_tilt"):
                 hs.append(h[0])
         if len(hs) < 2:
             return "Compass not reading. Lay the phone flat, top toward the bow, and try again."
@@ -352,7 +360,7 @@ def check():
             ago = "%d min" % (age // 60) if age < 5400 else "%.1f hours" % (age / 3600)
             add("Weather station", "fail", "Last reading %s ago. Tap Fix-IP, check the console is powered and on the hotspot." % ago)
         else:
-            add("Weather station", "fail", "No readings in the last %d hours. Tap Fix-IP, check the console is powered and on the hotspot." % HOURS)
+            add("Weather station", "fail", "No readings in the last %d hours. Tap Fix-IP, check the console is powered and on the hotspot." % hours())
         s = weather.read()
         if s and s.get("baro_mb") is not None and s.get("humidity") is not None:
             add("Pressure and humidity", "ok", "%.1f mb, %.0f°F, humidity %.0f%%%s" % (
@@ -377,10 +385,10 @@ def check():
     h = nav.magnetic_heading()
     off, cal = nav.read_offset()
     if house and nav.at_house():
-        add("Compass", "info", "On the house Wi-Fi (%s): bow fixed at %d°, compass ignored" % (house, nav.HOUSE_HEADING))
+        add("Compass", "info", "On the house Wi-Fi (%s): bow fixed at %d°, compass ignored" % (house, settings.get("house_heading")))
     elif not h:
         add("Compass", "fail", "Not reading")
-    elif h[1] > nav.MAX_TILT:
+    elif h[1] > settings.get("compass_max_tilt"):
         add("Compass", "warn", "Phone tilted %d°. Lay it flat, top toward the bow." % h[1])
     else:
         add("Compass", "ok" if cal else "warn",
@@ -436,8 +444,8 @@ def control(f):
 WIND_COLS = ["wind_kt", "gust_kt", "wind_dir", "true_dir", "true_kt", "true_gust_kt", "sog_kt", "heading_src", "heading_true"]
 ANCHOR_COLS = ["lat", "lon", "accuracy_ft", "dist_ft", "anchor_lat", "anchor_lon", "radius_ft"]
 
-def data(wxh=HOURS, after_w=None, after_a=None, wx_t=None):
-    # Every chart covers the last HOURS across all log files, so trends carry through
+def data(wxh=WX_HOURS, after_w=None, after_a=None, wx_t=None):
+    # Every chart covers the last hours() across all log files, so trends carry through
     # stops, restarts and Monitor. The page picks out the current anchor spot for the swing plot.
     # A page that already has the data sends the time of its newest rows (after_w, after_a)
     # and gets only what is new; it sends wx_t to skip weather rows it already has.
@@ -446,7 +454,7 @@ def data(wxh=HOURS, after_w=None, after_a=None, wx_t=None):
     wx_t2, wx = wx_rows(wxh)
     return {
         "now": int(time.time()),
-        "hours": HOURS,
+        "hours": hours(),
         "full": after_w is None,
         "wind": log_rows("wind", WIND_COLS, after_w),
         "anchor": log_rows("anchor", ANCHOR_COLS, after_a),
@@ -454,19 +462,19 @@ def data(wxh=HOURS, after_w=None, after_a=None, wx_t=None):
         "anchor_at": [pos["lat"], pos["lon"]] if pos else None,
         "wx": None if wx_t == wx_t2 else wx,
         "wx_t": wx_t2,
-        "wx_step": WX_STEP.get(wxh, WX_STEP[HOURS]),
+        "wx_step": WX_STEP.get(wxh, WX_STEP[WX_HOURS]),
     }
 
 _wx = {}
 WX_STEP = {12: 120, 24: 240, 48: 480}   # chart window (hours) -> seconds between points
 
-def wx_rows(hours=HOURS):
-    """Pressure, air temperature and dew point for the last HOURS, one point every 2 minutes."""
-    hours = hours if hours in WX_STEP else HOURS
-    c = _wx.get(hours)
+def wx_rows(wxh=WX_HOURS):
+    """Pressure, air temperature and dew point for the last wxh hours, one point every 2 to 8 minutes."""
+    wxh = wxh if wxh in WX_STEP else WX_HOURS
+    c = _wx.get(wxh)
     if not c or time.time() - c[0] > 60:
-        c = _wx[hours] = (time.time(), weather.chart_rows(hours, WX_STEP[hours]))
-    return "%d-%d" % (hours, c[0]), c[1]
+        c = _wx[wxh] = (time.time(), weather.chart_rows(wxh, WX_STEP[wxh]))
+    return "%d-%d" % (wxh, c[0]), c[1]
 
 
 
@@ -494,7 +502,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return int(q[k][0])
                 except (KeyError, ValueError):
                     return default
-            body = json.dumps(data(qnum("wxh", HOURS), qnum("after_w"), qnum("after_a"),
+            body = json.dumps(data(qnum("wxh", WX_HOURS), qnum("after_w"), qnum("after_a"),
                                    q.get("wx_t", [None])[0]), separators=(",", ":")).encode()
             ctype = "application/json"
         else:

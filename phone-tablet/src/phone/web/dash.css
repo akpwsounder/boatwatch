@@ -34,6 +34,9 @@ svg text{fill:var(--mute);font-size:11px}
 .set{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;padding:8px 4px;border-top:1px solid var(--grid)}
 .set .si{white-space:nowrap;color:var(--mute);font-size:14px}.set small{grid-column:1/-1;color:var(--mute);font-size:13px}
 .set.chg .sl{color:var(--hov)}
+.set input.wide{width:220px}.set.wide{grid-template-columns:1fr}
+.advwarn{margin:0 4px 6px;color:var(--alarm);font-size:13px}.lv-fixed .advwarn{color:var(--mute)}
+.set input:disabled{opacity:.55}
 .stopask .row{margin:8px 0 0}.ctl button.stopyes{background:#8b1e14;border-color:var(--alarm);color:#fff;font-weight:600}
 .ctl.in{margin:0}.grp{border-top:4px solid var(--mute);padding-top:8px}
 .g-wind{border-top-color:var(--wind)}.g-anchor{border-top-color:#b48cf2}.g-wx{border-top-color:var(--hov)}.g-tools{border-top-color:var(--grid)}

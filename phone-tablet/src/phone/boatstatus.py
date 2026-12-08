@@ -1,6 +1,7 @@
 """Shared by the wind alarm, anchor alarm and watchdog: the status notification, alarm
 volume, sounding an alarm, and keeping the dashboard server running."""
 import os, subprocess, threading, time
+import settings
 HOME = os.path.expanduser("~")
 
 # Starts a 2 second Clock timer, which rings the phone and buzzes a Galaxy watch or band.
@@ -90,7 +91,6 @@ def refresh():
         print("status update failed:", e, flush=True)
 
 
-DASH_CHECK_SEC = 60   # how often the wind and anchor alarms check that the dashboard server is up
 
 def _dash_running():
     return subprocess.run(["pgrep", "-f", "dash.py"], capture_output=True).returncode == 0
@@ -98,7 +98,7 @@ def _dash_running():
 def _dash_keeper():
     missing = 0
     while True:
-        time.sleep(DASH_CHECK_SEC)
+        time.sleep(settings.get("dash_check_sec"))   # how often to check the dashboard server is up
         try:
             if _dash_running():
                 missing = 0

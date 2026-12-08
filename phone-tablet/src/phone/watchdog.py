@@ -4,14 +4,13 @@ from boatstatus import run
 
 # Watches the other alarms and the phone's power. Sounds an alarm if:
 #  - the wind or anchor alarm was started but has stopped running (crashed or killed by Android)
-#  - the battery is under 20% and the phone is not charging
+#  - the battery is low (20% unless changed in Settings) and the phone is not charging
 H = os.path.expanduser("~")
-HB = {"Wind alarm": (os.path.join(H, ".hb_wind"), 180),      # heartbeat file, max age in seconds
-      "Anchor alarm": (os.path.join(H, ".hb_anchor"), 240)}
+HB = {"Wind alarm": (os.path.join(H, ".hb_wind"), "wind_hb_sec"),      # heartbeat file, setting for its max age
+      "Anchor alarm": (os.path.join(H, ".hb_anchor"), "anchor_hb_sec")}
 HB_SELF = os.path.join(H, ".hb_watchdog")
 ACK = os.path.join(H, "watchdog_ack")
 STATE = os.path.join(H, ".alarm_watchdog")
-CHECK_SEC = 30
 # Alarm timing and volume are in settings.py, changeable from the dashboard (Setup and tools > Settings).
 
 def battery():
@@ -24,10 +23,10 @@ def problems(unplugged_since):
     """List of (key, message). Battery alarms only when the phone is not actually charging."""
     found = []
     watching = False
-    for name, (path, max_age) in HB.items():
+    for name, (path, age_setting) in HB.items():
         if os.path.exists(path):
             watching = True
-            if time.time() - os.path.getmtime(path) > max_age:
+            if time.time() - os.path.getmtime(path) > settings.get(age_setting):
                 found.append(("stopped " + name, "%s has stopped running. Tap its button to restart it" % name))
     if not watching:
         return found, None
@@ -80,4 +79,4 @@ while True:
         run("termux-notification-remove", "watchdogalarm")
         alarming = False
         rounds = 0
-    time.sleep(CHECK_SEC)
+    time.sleep(settings.get("watchdog_check_sec"))

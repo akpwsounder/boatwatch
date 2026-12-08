@@ -25,7 +25,7 @@
  <div class="row"><input id="ig" inputmode="decimal" placeholder="gust"><input id="is" inputmode="decimal" placeholder="sustained"><button id="bWind">Set</button></div>
  <div class="ctlmsg" aria-live="polite"></div>
  </div>
-  <h2>Wind and gust, kt, last 12 h</h2><div class="ts"><svg class="f" id="tsW"></svg></div>
+  <h2>Wind and gust, kt, last <span class="hrs">12</span> h</h2><div class="ts"><svg class="f" id="tsW"></svg></div>
   <div class="legend" style="margin-top:-4px"><span><span class="sw" style="background:var(--gust)"></span>gust</span><span><span class="sw" style="background:var(--wind)"></span>sustained</span></div>
 </section>
 <section class="card grp g-anchor">
@@ -41,7 +41,7 @@
  <div class="row"><input id="aPos" style="width:230px" placeholder="60 40.195 N 148 2.935 W"><button id="bPos">Anchor at position</button></div>
  <div class="row" id="lastRow" hidden><button id="bLast">Anchor at last spot</button><span id="lastTxt" style="color:var(--mute);font-size:14px"></span></div>
  <h2>Anchor radius <span id="curRad"></span></h2>
- <div class="row"><button data-d="-5">−5 ft</button><button data-d="5">+5 ft</button><button id="bFit">Fit to boat +25</button><input id="ir" inputmode="decimal" placeholder="ft"><button id="bRad">Set</button><button class="stop" id="bStopA">Stop anchor alarm</button></div>
+ <div class="row"><button data-d="-5" data-sign="-1">−5 ft</button><button data-d="5" data-sign="1">+5 ft</button><button id="bFit">Fit to boat +25</button><input id="ir" inputmode="decimal" placeholder="ft"><button id="bRad">Set</button><button class="stop" id="bStopA">Stop anchor alarm</button></div>
  <div class="ctlmsg" aria-live="polite"></div>
  </div>
   <h2>Swing track, colored by gust, north up</h2>
@@ -49,7 +49,7 @@
   <div class="plot"><svg class="f" id="plot"></svg></div>
   <div class="legend"><span>Gust 0</span><div class="ramp" id="ramp"></div><span>25+ kt</span><span><span class="sw" style="background:var(--alarm)"></span>alarm radius</span></div>
   <div id="readout">Tap or drag on a chart to see any moment of the night.</div>
-  <h2>Distance from anchor, ft, last 12 h</h2><div class="ts"><svg class="f" id="tsD"></svg></div>
+  <h2>Distance from anchor, ft, last <span class="hrs">12</span> h</h2><div class="ts"><svg class="f" id="tsD"></svg></div>
 </section>
 <section class="card grp g-wx"><h1 class="gh">Weather</h1>
   <div class="wxgrid">

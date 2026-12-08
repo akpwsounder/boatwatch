@@ -74,7 +74,7 @@ def handle(fields):
         extra = " True %s G%s kt at %.1f kt SOG%s." % (fmt(tw["speed"]), fmt(tw["gust"]), tw["sog"],
                                                         ", turning" if tw.get("turning") else "")
     if tw and tw.get("src") == "house":
-        extra += " House Wi-Fi, bow fixed at %d°." % nav.HOUSE_HEADING
+        extra += " House Wi-Fi, bow fixed at %d°." % settings.get("house_heading")
     if tw and not tw["calibrated"]:
         extra += " Compass not calibrated."
     print(time.strftime("%I:%M:%S %p").lstrip("0"), "wind", fmt(w), "kt, gust", fmt(g), "kt",
@@ -144,7 +144,6 @@ def alarm_loop():
             print("Pausing %d minutes" % settings.get("wind_repeat_min"), flush=True)
 
 
-WX_CHECK_SEC = 60       # how often to check the weather advisories
 WX_SPEAK = {            # advisories also spoken once on the alarm channel; the rest only notify
     "press_fall": "Weather advisory. Pressure falling fast. Strong wind likely.",
     "press_fall2": "Weather advisory. Pressure falling very fast. Gale possible.",
@@ -155,7 +154,7 @@ def wx_loop():
     """Pressure, fog, freezing spray and cabin advisories. Heads-ups, not alarms."""
     sounded, shown = {}, None
     while True:
-        time.sleep(WX_CHECK_SEC)
+        time.sleep(settings.get("wx_check_sec"))
         try:
             s = weather.analyze(weather.load(4))
             weather.save(s)

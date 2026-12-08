@@ -1,5 +1,7 @@
 {
 const $ = id => document.getElementById(id);
+// Current settings (from settings.py on the phone); these defaults are used until they load
+const SET = {fit_margin_ft: 25, radius_step_ft: 5, stopall_timeout_sec: 10, refresh_sec: 5};
 const RAMP = ['#1b64be','#257de0','#338ced','#519ced','#84b9f3','#b6d5f8','#e6f1fe'];
 const GMAX = 25, FTDEG = 364320, GAP = 300;
 let D = {wind: [], anchor: [], now: 0}, hoverT = null, fetchedAt = Date.now();
@@ -212,11 +214,11 @@ function tiles() {
     $('tDir').textContent = lw[3] == null ? '' : td != null
       ? `from ${compass(td)} (${trueSrc(lw)} ${Math.round(td)}°), ${relText(lw[3])}` + (lw[7] != null && lw[7] >= 0.7 ? `. True ${r0(lw[5])} / ${r0(lw[6])} kt at ${lw[7].toFixed(1)} kt` : '')
       : relText(lw[3]) + ' (true direction needs swing)';
-    // Anchor alarm on: since this anchor spot was set. Off: the last 12 hours.
+    // Anchor alarm on: since this anchor spot was set. Off: the whole history shown.
     const sp = D.anchor_live ? spotRows() : [], t0 = sp.length ? sp[0][0] : 0;
     let m = null; for (const r of D.wind) if (r[0] >= t0 && r[2] != null && (!m || r[2] > m[2])) m = r;
     $('tMaxG').textContent = m ? `${r0(m[2])} kt` : '--';
-    $('tMaxGt').textContent = m ? 'at ' + hm(m[0]) + (sp.length ? ', since anchoring' : ', last 12 h') : '';
+    $('tMaxGt').textContent = m ? 'at ' + hm(m[0]) + (sp.length ? ', since anchoring' : ', last ' + D.hours + ' h') : '';
   }
   if (!la) {
     $('tDist').textContent = '--'; $('tRad').textContent = D.anchor_live ? 'waiting for GPS' : 'anchor alarm off'; $('kD').classList.remove('warn');
@@ -267,7 +269,7 @@ function wxhBtns() {
   document.querySelectorAll('#wxhBtns [data-h]').forEach(b => b.classList.toggle('on', +b.dataset.h === WXH));
   document.querySelectorAll('.wxh').forEach(e => { e.textContent = WXH; });
 }
-// The first load gets the last 12 hours. After that the page asks only for rows newer than
+// The first load gets the whole history shown (chart_hours setting). After that the page asks only for rows newer than
 // the ones it has, and redraws only when something changed (or once a minute, as old rows age out).
 let haveData = false, drawnAt = 0;
 async function load() {
@@ -277,6 +279,7 @@ async function load() {
     if (haveData) url += '&after_w=' + last(D.wind) + '&after_a=' + last(D.anchor) + '&wx_t=' + encodeURIComponent(D.wx_t || '');
     const r = await fetch(url, {cache: 'no-store'});
     const N = await r.json(); fetchedAt = Date.now();
+    if (haveData && N.hours !== D.hours) { haveData = false; return load(); }   // history setting changed
     fails = 0; downSince = null;
     let changed = N.full || N.wind.length || N.anchor.length || N.wx
       || N.anchor_live !== D.anchor_live || JSON.stringify(N.anchor_at) !== JSON.stringify(D.anchor_at);
@@ -288,6 +291,7 @@ async function load() {
       D = Object.assign(N, {wind, anchor, wx});
     }
     haveData = true;
+    document.querySelectorAll('.hrs').forEach(e => { e.textContent = D.hours; });
     if (changed || Date.now() - drawnAt > 60000) { tiles(); drawAll(); drawnAt = Date.now(); }
     else ages();
   } catch (e) {
@@ -311,9 +315,10 @@ $('wxhBtns').onclick = e => {
   wxhBtns(); load();
 };
 load();
-setInterval(load, 5000);
-const LIMS = [[10,5],[15,10],[20,15],[25,20],[30,25]];
-$('windBtns').innerHTML = LIMS.map(([g,s]) => `<button data-g="${g}" data-s="${s}">${g} / ${s}</button>`).join('')
+// Asks the phone for new readings every refresh_sec (a setting, 5 s unless changed)
+const every = (fn) => { const go = async () => { try { await fn(); } finally { setTimeout(go, SET.refresh_sec * 1000); } }; setTimeout(go, SET.refresh_sec * 1000); };
+every(load);
+$('windBtns').innerHTML = '<button data-g="10" data-s="5">10 / 5</button><button data-g="15" data-s="10">15 / 10</button><button data-g="20" data-s="15">20 / 15</button><button data-g="25" data-s="20">25 / 20</button><button data-g="30" data-s="25">30 / 25</button>'
   + '<button data-mon="1">Monitor</button><button class="stop" id="bStopW">Stop wind</button>';
 // Messages show in the section whose button was tapped last
 let msgSec = null;
@@ -367,37 +372,80 @@ $('bFix').onclick = () => busy('Checking the console, a few seconds...', {action
 $('bBak').onclick = () => busy('Saving backup...', {action: 'backup'});
 $('bTest').onclick = () => busy('Playing test alarm...', {action: 'test_alarm'});
 // Settings: built from the list in settings.py, so a new setting shows up here by itself
+// Settings: built from the list in settings.py, so a new setting shows up here by itself.
+// Advanced settings are locked until confirmed; fixed ones are shown but can't be changed.
+let SETS = [], advUnlocked = false;
+const esc = v => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 async function loadSettings() {
-  let S;
-  try { S = await (await fetch('/settings', {cache: 'no-store'})).json(); } catch (e) { return; }
+  try { SETS = await (await fetch('/settings', {cache: 'no-store'})).json(); } catch (e) { return; }
   let h = '', grp = '';
-  for (const s of S) {
-    if (s.group !== grp) { grp = s.group; h += `<h3>${grp}</h3>`; }
-    const chg = s.value != s.default;
-    h += `<label class="set${chg ? ' chg' : ''}"><span class="sl">${s.label}</span>`
-      + `<span class="si"><input data-k="${s.key}" type="number" inputmode="decimal" min="${s.min}" max="${s.max}" step="${s.step}" value="${s.value}"> ${s.unit}</span>`
-      + `<small>${s.help}${chg ? ' Default: ' + s.default + '.' : ''}</small></label>`;
+  for (const s of SETS) {
+    SET[s.key] = s.value;
+    if (s.group !== grp) {
+      if (grp) h += '</div>';
+      grp = s.group;
+      h += `<div class="setgrp lv-${s.level}"><h3>${grp}</h3>`;
+      if (s.level === 'advanced') h += `<p class="advwarn">These can stop an alarm from working properly if set wrong. Change them only if you know why.</p>`
+        + `<div class="row"><button id="bAdv">${advUnlocked ? 'Lock advanced settings' : 'Unlock advanced settings'}</button></div>`;
+      if (s.level === 'fixed') h += `<p class="advwarn">For reference. These can't be changed here: the weather station, Fix-IP and the tablets depend on them.</p>`;
+    }
+    const chg = s.level !== 'fixed' && String(s.value) !== String(s.default);
+    const locked = s.level === 'fixed' || (s.level === 'advanced' && !advUnlocked);
+    const shown = s.value == null ? '' : s.value;
+    const num = s.kind === 'number' || s.kind === 'off_or_number';
+    const input = num
+      ? `<input data-k="${s.key}" data-lv="${s.level}" data-was="${esc(shown)}" type="number" inputmode="decimal" min="${s.min}" max="${s.max}" step="${s.step}" value="${esc(shown)}"${s.kind === 'off_or_number' ? ' placeholder="off"' : ''}${locked ? ' disabled' : ''}>`
+      : `<input class="wide" data-k="${s.key}" data-lv="${s.level}" data-was="${esc(shown)}" type="text" value="${esc(shown)}"${locked ? ' disabled' : ''}>`;
+    const def = s.default == null ? 'off' : s.default;
+    h += `<label class="set${chg ? ' chg' : ''}${s.kind === 'pairs' ? ' wide' : ''}"><span class="sl">${s.label}</span>`
+      + `<span class="si">${input} ${s.unit}</span>`
+      + `<small>${s.help}${chg ? ' Default: ' + def + '.' : ''}</small></label>`;
   }
+  if (grp) h += '</div>';
   $('setBox').innerHTML = h;
-  const fit = S.find(s => s.key === 'fit_margin_ft');
-  if (fit) $('bFit').textContent = 'Fit to boat +' + fit.value;
+  const adv = $('bAdv');
+  if (adv) adv.onclick = () => {
+    if (!advUnlocked && !confirm('Unlock advanced settings?\n\nThese control how the watchdog, GPS and dashboard work. A wrong value can stop an alarm from going off or set off false alarms. Only change them if you know why.')) return;
+    advUnlocked = !advUnlocked; loadSettings();
+  };
+  applySettings();
+}
+// Parts of the page that follow the settings
+function applySettings() {
+  $('bFit').textContent = 'Fit to boat +' + SET.fit_margin_ft;
+  document.querySelectorAll('[data-d]').forEach(b => {
+    const d = (+b.dataset.sign) * SET.radius_step_ft;
+    b.dataset.d = d; b.textContent = (d < 0 ? '−' : '+') + Math.abs(d) + ' ft';
+  });
+  if (SET.wind_presets) {
+    const lims = SET.wind_presets.split(',').map(p => p.trim().split('/').map(Number)).filter(p => p.length === 2);
+    $('windBtns').innerHTML = lims.map(([g, s]) => `<button data-g="${g}" data-s="${s}">${g} / ${s}</button>`).join('')
+      + '<button data-mon="1">Monitor</button><button class="stop" id="bStopW">Stop wind</button>';
+  }
 }
 $('bSetSave').onclick = async () => {
   const p = {action: 'settings_save'};
-  document.querySelectorAll('#setBox [data-k]').forEach(i => { p[i.dataset.k] = i.value; });
+  let advChanged = false;
+  document.querySelectorAll('#setBox [data-k]').forEach(i => {
+    if (i.dataset.lv === 'fixed' || i.disabled) return;
+    p[i.dataset.k] = i.value;
+    if (i.dataset.lv === 'advanced' && i.value !== i.dataset.was) advChanged = true;
+  });
+  if (advChanged && !confirm('You changed an advanced setting.\n\nThis might stop BoatWatch from working properly: alarms could go off late, not at all, or by mistake. If anything acts strangely, come back here and tap Reset all to defaults.\n\nSave anyway?')) return;
   const j = await act(p);
   if (j && !/^Not saved/.test(j.msg)) loadSettings();   // keep what was typed if it wasn't saved
 };
 $('bSetReset').onclick = async () => {
   if (!confirm('Put every setting back to its default?')) return;
+  advUnlocked = false;
   await act({action: 'settings_reset'}); loadSettings();
 };
 loadSettings();
-// Stop all alarms: needs a second tap on Yes. The question goes away by itself after 10 seconds.
+// Stop all alarms: needs a second tap on Yes. The question goes away by itself (stopall_timeout_sec).
 let stopTimer = null;
 const stopAsk = show => {
   $('stopAsk').hidden = !show; $('bStopAll').disabled = show;
-  clearTimeout(stopTimer); if (show) stopTimer = setTimeout(() => stopAsk(false), 10000);
+  clearTimeout(stopTimer); if (show) stopTimer = setTimeout(() => stopAsk(false), SET.stopall_timeout_sec * 1000);
 };
 $('bStopAll').onclick = () => stopAsk(true);
 $('bStopNo').onclick = () => { stopAsk(false); msg(''); };
@@ -505,6 +553,6 @@ async function stat() {
   } catch (e) {}
 }
 stat();
-setInterval(stat, 5000);
+every(stat);
 setInterval(ages, 1000);
 }
