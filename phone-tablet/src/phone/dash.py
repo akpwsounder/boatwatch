@@ -4,7 +4,6 @@ import boatlog, nav, weather
 
 PORT = 8081
 HOURS = 12   # how much history the dashboard shows
-UNDERWAY_HOURS = 3   # wind history shown when no anchor alarm is running
 
 def read_rows(kind, cols, newest_only=False, since=None):
     cutoff = since if since is not None else time.time() - HOURS * 3600
@@ -327,17 +326,15 @@ def control(f):
     return "Unknown action"
 
 def data():
-    # Show only the current anchoring: the newest anchor log (one per Anchor-Set),
-    # and wind from the time that anchor was set. With no anchor log, the last HOURS of wind.
+    # Every chart covers the last HOURS across all log files, so trends carry through
+    # stops, restarts and Monitor. The page picks out the current anchor spot for the swing plot.
     anchor = read_rows("anchor", ["lat", "lon", "accuracy_ft", "dist_ft",
-                                  "anchor_lat", "anchor_lon", "radius_ft"], newest_only=True)
-    if anchor and time.time() - anchor[-1][0] > 600:   # anchor alarm not running: underway view
-        anchor = []
-    since = anchor[0][0] if anchor else time.time() - UNDERWAY_HOURS * 3600
+                                  "anchor_lat", "anchor_lon", "radius_ft"])
     return {
         "now": int(time.time()),
-        "wind": read_rows("wind", ["wind_kt", "gust_kt", "wind_dir", "true_dir", "true_kt", "true_gust_kt", "sog_kt", "heading_src"], since=since),
+        "wind": read_rows("wind", ["wind_kt", "gust_kt", "wind_dir", "true_dir", "true_kt", "true_gust_kt", "sog_kt", "heading_src"]),
         "anchor": anchor,
+        "anchor_live": bool(anchor) and running("anchor.py") and time.time() - anchor[-1][0] <= 600,
         "wx": wx_rows(),
     }
 
@@ -394,7 +391,7 @@ svg text{fill:var(--mute);font-size:11px}
 <header>
  <div class="tile" id="kW"><span>Wind / gust</span><b id="tWind">--</b><span id="tDir">waiting for station</span></div>
  <div class="tile" id="kD"><span>From anchor</span><b id="tDist">--</b><span id="tRad">waiting for GPS</span></div>
- <div class="tile"><span>Max gust</span><b id="tMaxG">--</b><span id="tMaxGt"></span></div>
+ <div class="tile"><span>Max gust, 12 h</span><b id="tMaxG">--</b><span id="tMaxGt"></span></div>
  <div class="tile"><span>Farthest swing</span><b id="tMaxD">--</b><span id="tMaxDt"></span></div>
  <div class="tile" id="kA"><span>Last update</span><b id="tAge">--</b><span id="tAgeSub"></span></div>
 </header>
@@ -434,9 +431,9 @@ svg text{fill:var(--mute);font-size:11px}
   <div id="readout">Tap or drag on a chart to see any moment of the night.</div>
  </section>
  <section class="card">
-  <h2>Wind and gust, kt</h2><div class="ts"><svg class="f" id="tsW"></svg></div>
+  <h2>Wind and gust, kt, last 12 h</h2><div class="ts"><svg class="f" id="tsW"></svg></div>
   <div class="legend" style="margin-top:-4px;margin-bottom:12px"><span><span class="sw" style="background:var(--gust)"></span>gust</span><span><span class="sw" style="background:var(--wind)"></span>sustained</span></div>
-  <h2>Distance from anchor, ft</h2><div class="ts"><svg class="f" id="tsD"></svg></div>
+  <h2>Distance from anchor, ft, last 12 h</h2><div class="ts"><svg class="f" id="tsD"></svg></div>
  </section>
  <section class="card"><h2>Weather</h2>
   <div class="wxgrid">
@@ -504,11 +501,18 @@ function zoomBtns() {
   $('zFit').classList.toggle('on', ZM.fit === 'track');
   $('zTxt').textContent = (ZM.fit === 'track' ? 'Track' : 'Circle') + (ZM.mult === 1 ? '' : ', ' + (ZM.mult > 1 ? ZM.mult + 'x in' : (1 / ZM.mult) + 'x out'));
 }
+// Rows logged at the latest anchor spot (within 50 ft), so a restart at the same spot continues the track.
+function spotRows() {
+  const A = D.anchor, n = A.length;
+  if (!n) return [];
+  const L = A[n - 1], k = Math.cos(L[5] * Math.PI / 180) * FTDEG;
+  return A.filter(r => r[5] != null && Math.hypot((r[6] - L[6]) * k, (r[5] - L[5]) * FTDEG) <= 50);
+}
 function drawPlot() {
   const s = $('plot'), W = s.clientWidth, H = s.clientHeight;
   if (!W) return;
-  const A = D.anchor;
-  if (!A.length) { S.plot = null; s.innerHTML = `<text x="${W/2}" y="${H/2}" text-anchor="middle">No anchor alarm running</text>`; return; }
+  const A = spotRows();
+  if (!A.length) { S.plot = null; s.innerHTML = `<text x="${W/2}" y="${H/2}" text-anchor="middle">No anchoring in the last 12 hours</text>`; return; }
   const last = A[A.length - 1], alat = last[5], alon = last[6], rad = last[7] || 0;
   const k = Math.cos(alat * Math.PI / 180) * FTDEG;
   const xy = r => [(r[2] - alon) * k, (r[1] - alat) * FTDEG];
@@ -544,6 +548,7 @@ function drawPlot() {
     const ax = W - 34, ay = 40;
     h += `<g transform="translate(${ax},${ay}) rotate(${td + 180})"><line y1="18" y2="-12" stroke="var(--ink)" stroke-width="2"/><path d="M0,-20 L-6,-9 L6,-9Z" fill="var(--ink)"/></g><text x="${ax}" y="${ay + 36}" text-anchor="middle">wind (${trueSrc(D.wind[D.wind.length - 1])})</text>`;
   }
+  if (!D.anchor_live) h += `<text x="12" y="${H - 8}" style="fill:var(--mute)">Anchor alarm off. Last track, ended ${hm(last[0])}</text>`;
   h += `<g id="pHov"></g>`;
   s.innerHTML = h;
   S.plot = {X, Y, xy};
@@ -598,7 +603,8 @@ function setHover(t) {
   const ph = document.getElementById('pHov');
   const a = t == null ? null : nearest(D.anchor, t, 120), w = t == null ? null : nearest(D.wind, t, 120);
   if (ph) {
-    if (a && S.plot) { const p = S.plot.xy(a); ph.innerHTML = `<circle cx="${S.plot.X(p[0])}" cy="${S.plot.Y(p[1])}" r="9" fill="none" stroke="var(--hov)" stroke-width="2.5"/>`; }
+    const sa = t == null ? null : nearest(spotRows(), t, 120);
+    if (sa && S.plot) { const p = S.plot.xy(sa); ph.innerHTML = `<circle cx="${S.plot.X(p[0])}" cy="${S.plot.Y(p[1])}" r="9" fill="none" stroke="var(--hov)" stroke-width="2.5"/>`; }
     else ph.innerHTML = '';
   }
   for (const id of ['tsW', 'tsD', 'tsP', 'tsT']) {
@@ -633,18 +639,21 @@ function tiles() {
     let m = null; for (const r of D.wind) if (r[2] != null && (!m || r[2] > m[2])) m = r;
     if (m) { $('tMaxG').textContent = `${r0(m[2])} kt`; $('tMaxGt').textContent = 'at ' + hm(m[0]); }
   }
-  if (la) {
+  if (la && !D.anchor_live) {
+    $('tDist').textContent = '--'; $('tRad').textContent = 'anchor alarm off'; $('kD').classList.remove('warn');
+  }
+  if (la && D.anchor_live) {
     $('tDist').textContent = `${r0(la[4])} ft`;
     $('tRad').textContent = `limit ${r0(la[7])} ft, GPS +/- ${r0(la[3])} ft`;
     $('kD').classList.toggle('warn', la[7] && la[4] > la[7]);
-    let m = null; for (const r of D.anchor) if (!m || r[4] > m[4]) m = r;
-    $('tMaxD').textContent = `${r0(m[4])} ft`; $('tMaxDt').textContent = 'at ' + hm(m[0]);
   }
+  { let m = null; for (const r of spotRows()) if (r[4] != null && (!m || r[4] > m[4])) m = r;
+    if (m) { $('tMaxD').textContent = `${r0(m[4])} ft`; $('tMaxDt').textContent = 'at ' + hm(m[0]) + (D.anchor_live ? '' : ', last spot'); } }
   ages();
 }
 function ages() {
   const now = D.now + (Date.now() - fetchedAt) / 1000;
-  const lw = D.wind[D.wind.length - 1], la = D.anchor[D.anchor.length - 1];
+  const lw = D.wind[D.wind.length - 1], la = D.anchor_live ? D.anchor[D.anchor.length - 1] : null;
   const aw = lw ? now - lw[0] : null, aa = la ? now - la[0] : null;
   const fmt = s => s == null ? 'none' : s < 90 ? Math.round(s) + ' s' : Math.round(s / 60) + ' min';
   const newest = [aw, aa].filter(v => v != null);
@@ -931,7 +940,7 @@ html{scroll-padding-top:10px}
 <tr><td>Change console settings by hand</td><td><b>WS View Plus</b> app works on the hotspot with no internet. Or hold the console's <b>TEMP</b> button, join its setup hotspot, open <code>192.168.4.1</code>. Weather services, Customized: protocol <b>Ecowitt</b>, server = phone IP, path <code>/data/report/</code>, port <code>8080</code>, shortest interval.</td></tr>
 <tr><td>Phone restarted</td><td>Alarms do not restart by themselves. Unlock, <b>turn the hotspot back on</b>, tap Boat-Watch, then Fix-IP. Start wind again, and tap <b>Anchor at last spot</b> to put the anchor alarm back where it was.</td></tr>
 <tr><td>Alarm won't stop</td><td>Tap Silence, or the Stop button. Last resort: Termux notification, <b>Exit</b>.</td></tr>
-<tr><td>Dashboard old or blank</td><td>Tap Boat-Dashboard again. It shows only data since the latest Anchor-Set.</td></tr>
+<tr><td>Dashboard old or blank</td><td>Tap Boat-Dashboard again. Charts show the last 12 hours from the logs, even with alarms stopped.</td></tr>
 <tr><td class="a">Never tap</td><td><b>Release wakelock</b> in the Termux notification while alarms run. The phone may sleep and stop them.</td></tr>
 </table></section>
 

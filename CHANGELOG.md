@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-07 | Phone and tablet | 2026-12-07i | **All charts show the last 12 hours** across every log file, so stopping, restarting or switching to Monitor no longer resets them. Swing plot shows only the most recent anchor spot. |
 | 2026-12-07 | Phone and tablet | 2026-12-07h | **Swing plot zoom:** Fit track / Full circle and + / − zoom, remembered on each device. |
 | 2026-12-07 | Phone and tablet | 2026-12-07g | **Anchor at last spot** button: restarts the anchor alarm at the saved position and radius, which survive a Stop, a dead battery and a phone restart. Asks first if the spot is over a mile away. Type **L** in Anchor-Set for the same thing. |
 | 2026-12-07 | Phone and tablet | 2026-12-07f | **Dashboard keeps the phone awake:** Boat-Dashboard holds Termux's wake lock, and stopping alarms only releases it if the dashboard isn't running. |
