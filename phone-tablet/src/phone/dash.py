@@ -711,6 +711,7 @@ function tiles() {
     $('tMaxD').textContent = m ? `${r0(m[4])} ft` : '--'; $('tMaxDt').textContent = m ? 'at ' + hm(m[0]) : ''; }
   ages();
 }
+let WIND_ON = true;   // wind alarm or monitor running, from /status
 function ages() {
   if (downSince) {
     $('tAge').textContent = 'Server down';
@@ -722,10 +723,14 @@ function ages() {
   const lw = D.wind[D.wind.length - 1], la = lastSpot();
   const aw = lw ? now - lw[0] : null, aa = la ? now - la[0] : null;
   const fmt = s => s == null ? 'none' : s < 90 ? Math.round(s) + ' s' : Math.round(s / 60) + ' min';
-  const newest = [aw, aa].filter(v => v != null);
+  // Only data that a running alarm or monitor needs counts: wind when the wind alarm or
+  // monitor is on, GPS when the anchor alarm is on. Data nothing is using can be old.
+  const useW = WIND_ON, useA = D.anchor_live;
+  const used = [useW ? aw : null, useA ? aa : null].filter(v => v != null);
+  const newest = used.length ? used : [aw, aa].filter(v => v != null);
   $('tAge').textContent = newest.length ? fmt(Math.min(...newest)) + ' ago' : '--';
-  $('tAgeSub').textContent = `wind ${fmt(aw)}, GPS ${fmt(aa)}`;
-  $('kA').classList.toggle('warn', (aw != null && aw > 120) || (aa != null && aa > 120));
+  $('tAgeSub').textContent = `wind ${fmt(aw)}${useW ? '' : ' (off)'}, GPS ${fmt(aa)}${useA ? '' : ' (off)'}`;
+  $('kA').classList.toggle('warn', (useW && aw != null && aw > 120) || (useA && aa != null && aa > 120));
 }
 function drawAll() {
   drawPlot();
@@ -910,6 +915,7 @@ function weatherTiles(wx) {
 async function stat() {
   try {
     const st = await (await fetch('/status', {cache: 'no-store'})).json();
+    WIND_ON = st.limits != null;
     const al = Object.entries(st.alarms);
     $('banner').hidden = !al.length;
     $('banner').textContent = al.map(([k, v]) => k.toUpperCase() + ' ALARM: ' + v).join('  ·  ');
