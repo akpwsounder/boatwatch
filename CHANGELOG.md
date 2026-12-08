@@ -10,6 +10,7 @@ Each row is one commit. Dates before 2026-12-08b are approximate; the order is e
 
 | Date | Part | Version | Changes |
 |---|---|---|---|
+| 2026-12-07 | Phone and tablet | 2026-12-07q | With the anchor alarm off, the swing plot and Farthest swing are cleared ("No anchor alarm running"), and Max gust covers the last 12 hours. |
 | 2026-12-07 | Phone and tablet | 2026-12-07p | **Clock button** at the top of the dashboard switches between AM/PM and 24-hour times, remembered on each device. |
 | 2026-12-07 | Phone and tablet | 2026-12-07o | **Times in AM/PM** on the dashboard, notifications and Termux messages. Log files keep 24-hour timestamps so they sort correctly. |
 | 2026-12-07 | Phone and tablet | 2026-12-07n | **Boat icon shows bow direction** on the swing plot, from the compass, or estimated toward the anchor when there's no compass heading. |

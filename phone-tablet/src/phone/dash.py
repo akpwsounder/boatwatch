@@ -523,8 +523,8 @@ function spotRows() {
 function drawPlot() {
   const s = $('plot'), W = s.clientWidth, H = s.clientHeight;
   if (!W) return;
-  const A = spotRows();
-  if (!A.length) { S.plot = null; s.innerHTML = `<text x="${W/2}" y="${H/2}" text-anchor="middle">No anchoring in the last 12 hours</text>`; return; }
+  const A = D.anchor_live ? spotRows() : [];   // cleared when the anchor alarm is off
+  if (!A.length) { S.plot = null; s.innerHTML = `<text x="${W/2}" y="${H/2}" text-anchor="middle">No anchor alarm running</text>`; return; }
   const last = A[A.length - 1], alat = last[5], alon = last[6], rad = last[7] || 0;
   const k = Math.cos(alat * Math.PI / 180) * FTDEG;
   const xy = r => [(r[2] - alon) * k, (r[1] - alat) * FTDEG];
@@ -567,7 +567,6 @@ function drawPlot() {
     const ax = W - 34, ay = 40;
     h += `<g transform="translate(${ax},${ay}) rotate(${td + 180})"><line y1="18" y2="-12" stroke="var(--ink)" stroke-width="2"/><path d="M0,-20 L-6,-9 L6,-9Z" fill="var(--ink)"/></g><text x="${W - 6}" y="${ay + 36}" text-anchor="end">wind (${trueSrc(D.wind[D.wind.length - 1])})</text>`;
   }
-  if (!D.anchor_live) h += `<text x="12" y="${H - 8}" style="fill:var(--mute)">Anchor alarm off. Last track, ended ${hm(last[0])}</text>`;
   h += `<g id="pHov"></g>`;
   s.innerHTML = h;
   S.plot = {X, Y, xy};
@@ -655,8 +654,8 @@ function tiles() {
     $('tDir').textContent = lw[3] == null ? '' : td != null
       ? `from ${compass(td)} (${trueSrc(lw)} ${Math.round(td)}°), ${relText(lw[3])}` + (lw[7] != null && lw[7] >= 0.7 ? `. True ${r0(lw[5])} / ${r0(lw[6])} kt at ${lw[7].toFixed(1)} kt` : '')
       : relText(lw[3]) + ' (true direction needs swing)';
-    // Since the current anchor spot was set, like Farthest swing. No anchoring in 12 h: the whole 12 h.
-    const sp = spotRows(), t0 = sp.length ? sp[0][0] : 0;
+    // Anchor alarm on: since this anchor spot was set. Off: the last 12 hours.
+    const sp = D.anchor_live ? spotRows() : [], t0 = sp.length ? sp[0][0] : 0;
     let m = null; for (const r of D.wind) if (r[0] >= t0 && r[2] != null && (!m || r[2] > m[2])) m = r;
     $('tMaxG').textContent = m ? `${r0(m[2])} kt` : '--';
     $('tMaxGt').textContent = m ? 'at ' + hm(m[0]) + (sp.length ? ', since anchoring' : ', last 12 h') : '';
@@ -669,8 +668,8 @@ function tiles() {
     $('tRad').textContent = `limit ${r0(la[7])} ft, GPS +/- ${r0(la[3])} ft`;
     $('kD').classList.toggle('warn', la[7] && la[4] > la[7]);
   }
-  { let m = null; for (const r of spotRows()) if (r[4] != null && (!m || r[4] > m[4])) m = r;
-    if (m) { $('tMaxD').textContent = `${r0(m[4])} ft`; $('tMaxDt').textContent = 'at ' + hm(m[0]) + (D.anchor_live ? '' : ', last spot'); } }
+  { let m = null; if (D.anchor_live) for (const r of spotRows()) if (r[4] != null && (!m || r[4] > m[4])) m = r;
+    $('tMaxD').textContent = m ? `${r0(m[4])} ft` : '--'; $('tMaxDt').textContent = m ? 'at ' + hm(m[0]) : ''; }
   ages();
 }
 function ages() {
