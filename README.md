@@ -24,38 +24,51 @@ Commit times before 2026-12-08b are approximate; the order is exact. Before the 
 
 Every file starts with `bw-` and the device it runs on: `bw-phone-…`, `bw-tablet-…`, `bw-pi-…`, or `bw-tool-…` for a computer. Before 2026-12-08e the installer was called `boatwatch_setup.py`, and the Pi and tool files had other names; the history follows each file across the rename.
 
-## Installing
+## Installing and updating
 
-Requires Termux, Termux:API and Termux:Widget from F-Droid.
+Install Termux, Termux:API and Termux:Widget from F-Droid first (not the Play Store). Then use the same steps for a first install and for every update.
 
-**First install, straight from GitHub.** On a new phone, open Termux and paste this one line. It updates Termux, installs Python and downloads and runs the newest installer:
+### Phone
+
+1. Open Termux.
+2. Paste these two lines and press Enter:
 
 ```
+pkill -f 'wind.py|anchor.py|dash.py|watchdog.py'
 yes | pkg upgrade; pkg install -y python termux-api curl && curl -L -o bw-phone-setup.py https://raw.githubusercontent.com/akpwsounder/boatwatch/main/phone-tablet/bw-phone-setup.py && python bw-phone-setup.py
 ```
 
-On a tablet, the same line with the tablet installer:
+   The first line stops any running alarms and the dashboard so the update can replace them. On a new phone it does nothing. The second line updates Termux, installs Python, and downloads and runs the newest installer from GitHub.
+3. Wait. The first time, Termux tests its download mirrors before it updates, which can take a few minutes. If it asks about a configuration file, press Enter. If a pop-up asks for storage access, tap Allow.
+4. It's done when it says **BoatWatch is installed (version ...)**. Check the version matches the newest one in `CHANGELOG.md`.
+5. Tap **Boat-Watch** and start your alarms again. **Anchor at last spot** puts the anchor alarm back where it was. On a new phone, add the Boat-Watch and Silence-All buttons first (long-press the home screen, Widgets, Termux:Widget, tasks/), then run **Setup and tools > Run system check**.
+
+If it sits on the same line for more than about 5 minutes, press CTRL then c, run `termux-change-repo`, choose a mirror group near you, and paste the two lines again.
+
+### Tablet
+
+1. Join the phone's hotspot and open Termux.
+2. Paste these two lines and press Enter:
 
 ```
+pkill -f 'tablet_watch.py'
 yes | pkg upgrade; pkg install -y python termux-api curl && curl -L -o bw-tablet-setup.py https://raw.githubusercontent.com/akpwsounder/boatwatch/main/phone-tablet/bw-tablet-setup.py && python bw-tablet-setup.py
 ```
 
-To update later, paste the same line again.
+3. Wait for it to finish, the same as on the phone, and check the version.
+4. Tap **Tablet-Watch**. On a new tablet, add the Tablet-Watch and Tablet-Dashboard buttons first.
 
-**From a downloaded file instead.** **Phone:** download `phone-tablet/bw-phone-setup.py`, open it with Termux, then run:
+### What the installers keep
+
+Both installers print their version when they finish. The phone installer saves your old scripts to a backup folder first, and keeps your settings, compass calibration, last anchor spot and logs. Your home screen buttons keep working.
+
+### From a downloaded file instead
+
+If you already downloaded the installer (for example an older version from **Commits**), open it with Termux, then run the same stop line followed by the newest download:
 
 ```
 pkill -f 'wind.py|anchor.py|dash.py|watchdog.py'
 python "$(ls -t ~/downloads/bw-phone-setup*.py | head -1)"
 ```
 
-The first line also stops a running anchor alarm; restart it from the dashboard's last-spot button afterward.
-
-**Tablet:** download `phone-tablet/bw-tablet-setup.py`, open it with Termux, then run:
-
-```
-pkill -f 'tablet_watch.py'
-python "$(ls -t ~/downloads/bw-tablet-setup*.py | head -1)"
-```
-
-Both installers print their version when they finish. The phone installer saves your old scripts to a backup folder first, and keeps your settings and logs.
+For a tablet, use `pkill -f 'tablet_watch.py'` and `bw-tablet-setup*.py`.
