@@ -428,6 +428,7 @@ svg text{fill:var(--mute);font-size:11px}
 <p style="margin:-4px 16px 8px;font-size:14px"><a href="/help" style="color:#7cc4ff">Guide and checklists</a></p>
 <main>
  <section class="card"><h2>Swing track, colored by gust, north up</h2>
+  <div class="ctl row" style="margin:0 0 6px;align-items:center"><button id="zFit">Fit track</button><button id="zOut" aria-label="Zoom out">−</button><button id="zIn" aria-label="Zoom in">+</button><span id="zTxt" style="color:var(--mute);font-size:14px"></span></div>
   <div class="plot"><svg class="f" id="plot"></svg></div>
   <div class="legend"><span>Gust 0</span><div class="ramp" id="ramp"></div><span>25+ kt</span><span><span class="sw" style="background:var(--alarm)"></span>alarm radius</span></div>
   <div id="readout">Tap or drag on a chart to see any moment of the night.</div>
@@ -490,6 +491,19 @@ function relText(rel) {
 }
 function niceStep(v) { const p = 10 ** Math.floor(Math.log10(v)), m = v / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p; }
 
+// Swing plot zoom: "circle" fits the alarm circle, "track" fits only the boat's path. Remembered on this device.
+let ZM = {fit: 'circle', mult: 1};
+try { const z = JSON.parse(localStorage.getItem('bwZoom')); if (z && z.mult > 0) ZM = z; } catch (e) {}
+function setZoom(z) {
+  ZM = Object.assign(ZM, z); ZM.mult = Math.min(16, Math.max(0.25, ZM.mult));
+  try { localStorage.setItem('bwZoom', JSON.stringify(ZM)); } catch (e) {}
+  zoomBtns(); drawPlot();
+}
+function zoomBtns() {
+  $('zFit').textContent = ZM.fit === 'track' ? 'Full circle' : 'Fit track';
+  $('zFit').classList.toggle('on', ZM.fit === 'track');
+  $('zTxt').textContent = (ZM.fit === 'track' ? 'Track' : 'Circle') + (ZM.mult === 1 ? '' : ', ' + (ZM.mult > 1 ? ZM.mult + 'x in' : (1 / ZM.mult) + 'x out'));
+}
 function drawPlot() {
   const s = $('plot'), W = s.clientWidth, H = s.clientHeight;
   if (!W) return;
@@ -498,15 +512,24 @@ function drawPlot() {
   const last = A[A.length - 1], alat = last[5], alon = last[6], rad = last[7] || 0;
   const k = Math.cos(alat * Math.PI / 180) * FTDEG;
   const xy = r => [(r[2] - alon) * k, (r[1] - alat) * FTDEG];
-  let ext = Math.max(rad * 1.15, 50);
-  for (const r of A) { const p = xy(r); ext = Math.max(ext, Math.hypot(p[0], p[1]) * 1.08); }
-  const cx = W / 2, cy = H / 2, sc = (Math.min(W, H) / 2 - 16) / ext;
+  let ext, mx = 0, my = 0;   // mx, my: plot center in ft from the anchor
+  if (ZM.fit === 'track') {  // box around the boat's path and the anchor, centered on it
+    let x0 = 0, x1 = 0, y0 = 0, y1 = 0;
+    for (const r of A) { const p = xy(r); x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+    mx = (x0 + x1) / 2; my = (y0 + y1) / 2;
+    ext = Math.max(15, Math.max(x1 - x0, y1 - y0) / 2 * 1.15);
+  } else {
+    ext = Math.max(rad * 1.15, 50);
+    for (const r of A) { const p = xy(r); ext = Math.max(ext, Math.hypot(p[0], p[1]) * 1.08); }
+  }
+  ext /= ZM.mult;
+  const sc = (Math.min(W, H) / 2 - 16) / ext, cx = W / 2 - mx * sc, cy = H / 2 + my * sc;   // cx, cy: the anchor on screen
   const X = x => (cx + x * sc).toFixed(1), Y = y => (cy - y * sc).toFixed(1);
-  let h = `<line x1="${cx}" y1="${cy - ext*sc}" x2="${cx}" y2="${cy + ext*sc}" stroke="var(--grid)"/><line x1="${cx - ext*sc}" y1="${cy}" x2="${cx + ext*sc}" y2="${cy}" stroke="var(--grid)"/>`;
+  let h = `<line x1="${cx}" y1="0" x2="${cx}" y2="${H}" stroke="var(--grid)"/><line x1="0" y1="${cy}" x2="${W}" y2="${cy}" stroke="var(--grid)"/>`;
   const step = niceStep(ext / 3);
-  for (let r = step; r <= ext; r += step)
+  for (let r = step; r <= ext + Math.hypot(mx, my); r += step)
     h += `<circle cx="${cx}" cy="${cy}" r="${(r*sc).toFixed(1)}" fill="none" stroke="var(--grid)"/><text x="${cx + 4}" y="${(cy - r*sc - 4).toFixed(1)}">${Math.round(r)} ft</text>`;
-  h += `<text x="${cx}" y="10" text-anchor="middle" style="fill:var(--ink)">N</text>`;
+  h += `<text x="12" y="14" style="fill:var(--ink)">N ↑</text>`;
   if (rad) h += `<circle cx="${cx}" cy="${cy}" r="${(rad*sc).toFixed(1)}" fill="none" stroke="var(--alarm)" stroke-width="1.5" stroke-dasharray="6 5"/>`;
   for (let i = 1; i < A.length; i++) {
     if (A[i][0] - A[i-1][0] > GAP) continue;
@@ -692,6 +715,10 @@ $('bLast').onclick = () => {
   if (confirm('Restart the anchor alarm at the last spot?\n' + LAST.text + '\nRadius ' + Math.round(r) + ' ft, set ' + when + '.' + far))
     busy('Starting anchor alarm...', {action: 'anchor_last', r});
 };
+$('zFit').onclick = () => setZoom({fit: ZM.fit === 'track' ? 'circle' : 'track', mult: 1});
+$('zIn').onclick = () => setZoom({mult: ZM.mult * 2});
+$('zOut').onclick = () => setZoom({mult: ZM.mult / 2});
+zoomBtns();
 $('bFix').onclick = () => busy('Checking the console, a few seconds...', {action: 'fixip'});
 $('bBak').onclick = () => busy('Saving backup...', {action: 'backup'});
 $('bTest').onclick = () => busy('Playing test alarm...', {action: 'test_alarm'});
@@ -813,7 +840,7 @@ html{scroll-padding-top:10px}
 <li>First time each trip: <b>Setup and tools → Fix-IP</b>, then <b>Run system check</b>. Fix anything red.</li>
 <li>Wind: tap <b>15 / 10</b>, or <b>10 / 5</b> on a glass-calm night at short scope.</li>
 <li>Anchor: enter the <b>radius</b> (rode out + boat length + about 50 ft). Tap <b>Anchor here</b> while the boat is over the anchor as you drop it, or type the drop position from the chartplotter and tap <b>Anchor at position</b>. After a restart or a Stop, <b>Anchor at last spot</b> brings back the last position and radius (a radius typed in the box replaces the saved one).</li>
-<li>Check the status tiles and swing plot, then sleep. Run <b>Anchor Pro</b> too as a second drag check.</li>
+<li>Check the status tiles and swing plot, then sleep. <b>Fit track</b> zooms the plot to just the boat's path, and + and − zoom in steps. Run <b>Anchor Pro</b> too as a second drag check.</li>
 <li>Morning: <b>Setup and tools → Stop everything</b>, or tap Monitor for the run home.</li>
 </ol></section>
 
