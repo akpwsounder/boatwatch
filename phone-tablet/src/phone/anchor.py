@@ -12,6 +12,7 @@ SNOOZE_MIN = 10    # quiet time after you tap Silence
 ACK = os.path.expanduser("~/anchor_ack")
 RADIUS_FILE = os.path.expanduser("~/.anchor_radius")
 RESUME = os.path.expanduser("~/.resume_anchor")   # for auto-resume after a restart
+LAST = os.path.expanduser("~/.anchor_last")   # last anchor spot and radius, kept after Stop and restarts
 HB = os.path.expanduser("~/.hb_anchor")    # heartbeat for the watchdog
 STATE = os.path.expanduser("~/.alarm_anchor")  # sounding alarm, for dashboard and tablet
 FT = 3.28084
@@ -65,6 +66,22 @@ def dist_m(lat1, lon1, lat2, lon2):
     h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
     return 2 * 6371000 * math.asin(math.sqrt(h))
 
+def save_last(lat, lon, radius_ft):
+    """Remembers this anchor spot so the dashboard can restart the alarm here later."""
+    try:
+        tmp = LAST + ".tmp"
+        open(tmp, "w").write("%.7f %.7f %g %d" % (lat, lon, radius_ft, time.time()))
+        os.replace(tmp, LAST)
+    except OSError:
+        pass
+
+def read_last():
+    try:
+        a = open(LAST).read().split()
+        return float(a[0]), float(a[1]), float(a[2]), float(a[3])
+    except (OSError, ValueError, IndexError):
+        return None
+
 def alarm_state(reason):
     """Shares the sounding alarm with the dashboard and the tablet. None clears it."""
     try:
@@ -105,10 +122,18 @@ if not resumed:
   print("Enter the anchor position on one line, for example:")
   print("  61 13.066 N 149 44.596 W")
   print("Or just press Enter to use your current GPS position.")
+  last = read_last()
+  if last:
+      print("Or type L for the last anchor spot: %s %s, radius %d ft, set %s."
+            % (ddm(last[0], "N", "S"), ddm(last[1], "E", "W"), last[2],
+               time.strftime("%b %d %H:%M", time.localtime(last[3]))))
   while True:
       s = input("Anchor position: ").strip()
       if not s:
           lat = lon = None
+          break
+      if last and s.lower() in ("l", "last"):
+          lat, lon = last[0], last[1]
           break
       try:
           lat, lon = parse_position(s)
@@ -117,7 +142,8 @@ if not resumed:
           print("Could not read that. Example: 61 13.066 149 44.596")
   while True:
       try:
-          radius_ft = float(input("Alarm radius in feet: "))
+          r = input("Alarm radius in feet%s: " % (" (Enter for %d)" % last[2] if last else "")).strip()
+          radius_ft = last[2] if (last and not r) else float(r)
           break
       except ValueError:
           print("Enter a number, like 250")
@@ -150,6 +176,7 @@ print("Anchor at %s %s. Radius %d ft."
 
 open(RADIUS_FILE, "w").write(str(radius_ft))
 open(os.path.expanduser("~/.anchor_pos"), "w").write("%.7f %.7f" % (lat, lon))   # for the dashboard
+save_last(lat, lon, radius_ft)
 boatstatus.session_volume(VOLUME)
 outside = 0
 last_good = time.time()
@@ -169,7 +196,10 @@ while True:
         run("termux-notification-remove", "anchoralarm")
         print("Silenced for %d minutes" % SNOOZE_MIN, flush=True)
     try:
-        radius_ft = float(open(RADIUS_FILE).read())
+        r = float(open(RADIUS_FILE).read())
+        if r != radius_ft:
+            radius_ft = r
+            save_last(lat, lon, radius_ft)   # keep the latest radius with the last spot
     except (OSError, ValueError):
         pass
     fix = get_fix()

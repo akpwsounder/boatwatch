@@ -64,6 +64,7 @@ def status():
             "limits": readf(".wind_limits") if running("wind.py") else None,
             "radius": readf(".anchor_radius") if running("anchor.py") else None,
             "anchor_pos": anchor_pos() if running("anchor.py") else None,
+            "last_anchor": last_anchor(),
             "compass": dict(zip(("offset", "calibrated"), nav.read_offset())),
             "house": nav.read_house()}
 
@@ -77,6 +78,19 @@ def anchor_pos():
             return None
         lat, lon = rows[-1][1], rows[-1][2]
     return {"lat": lat, "lon": lon, "text": nav.ddm(lat, "N", "S") + "   " + nav.ddm(lon, "E", "W")}
+
+def last_anchor():
+    """Last anchor spot and radius, saved by the anchor alarm. Kept after Stop and phone restarts."""
+    try:
+        lat, lon, r, t = [float(x) for x in readf(".anchor_last").split()[:4]]
+    except Exception:
+        return None
+    d = {"lat": lat, "lon": lon, "radius": r, "t": int(t),
+         "text": nav.ddm(lat, "N", "S") + "   " + nav.ddm(lon, "E", "W"), "dist_ft": None}
+    g = nav.read_gps(900)
+    if g:
+        d["dist_ft"] = round(nav.dist_m(lat, lon, g["lat"], g["lon"]) * 3.28084)
+    return d
 
 def ensure_watchdog():
     if not running("watchdog.py"):
@@ -144,6 +158,16 @@ def control2(f):
                         % (nav.ddm(lat, "N", "S"), nav.ddm(lon, "E", "W"), miles)}
         start_anchor("--radius %g --lat %.7f --lon %.7f" % (r, lat, lon))
         return "Anchor alarm starting at %s %s, radius %d ft" % (nav.ddm(lat, "N", "S"), nav.ddm(lon, "E", "W"), r)
+    if a == "anchor_last":
+        la = last_anchor()
+        if not la:
+            return "No saved anchor spot yet"
+        r = float(f.get("r") or 0) or la["radius"]
+        if la["dist_ft"] is not None and la["dist_ft"] > 5280 and not f.get("force"):
+            return {"msg": "", "confirm": "The last spot is %.1f miles from the boat. Use it anyway?"
+                    % (la["dist_ft"] / 5280)}
+        start_anchor("--radius %g --lat %.7f --lon %.7f" % (r, la["lat"], la["lon"]))
+        return "Anchor alarm restarting at the last spot, %s, radius %d ft" % (la["text"], r)
     if a == "fixip":
         code, out = sh(["python", os.path.join(H, "fixip.py")], 90)
         lines = [l for l in out.strip().splitlines() if l.strip()]
@@ -386,6 +410,7 @@ svg text{fill:var(--mute);font-size:11px}
  <h2>Set anchor</h2>
  <div class="row"><input id="aRad" inputmode="decimal" placeholder="radius ft"><button id="bHere">Anchor here</button></div>
  <div class="row"><input id="aPos" style="width:230px" placeholder="60 40.195 N 148 2.935 W"><button id="bPos">Anchor at position</button></div>
+ <div class="row" id="lastRow" hidden><button id="bLast">Anchor at last spot</button><span id="lastTxt" style="color:var(--mute);font-size:14px"></span></div>
  <h2>Anchor radius <span id="curRad"></span></h2>
  <div class="row"><button data-d="-5">−5 ft</button><button data-d="5">+5 ft</button><button id="bFit">Fit to boat +25</button><input id="ir" inputmode="decimal" placeholder="ft"><button id="bRad">Set</button><button class="stop" id="bStopA">Stop anchor alarm</button></div>
  <div id="ctlMsg" aria-live="polite"></div>
@@ -658,6 +683,15 @@ $('bStopA').onclick = () => { if (confirm('Stop the anchor alarm?')) act({action
 const busy = (t, p) => { msg(t); act(p); };
 $('bHere').onclick = () => { const r = parseFloat($('aRad').value); if (r > 0) busy('Starting anchor alarm...', {action: 'anchor', mode: 'here', r}); else msg('Enter the alarm radius in feet first'); };
 $('bPos').onclick = () => { const r = parseFloat($('aRad').value); if (!(r > 0)) { msg('Enter the alarm radius in feet first'); return; } busy('Starting anchor alarm...', {action: 'anchor', pos: $('aPos').value, r}); };
+let LAST = null;
+$('bLast').onclick = () => {
+  if (!LAST) { msg('No saved anchor spot yet'); return; }
+  const typed = parseFloat($('aRad').value), r = typed > 0 ? typed : LAST.radius;
+  const when = new Date(LAST.t * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'});
+  const far = LAST.dist_ft == null ? '' : '\nBoat is ' + LAST.dist_ft + ' ft from it now.';
+  if (confirm('Restart the anchor alarm at the last spot?\n' + LAST.text + '\nRadius ' + Math.round(r) + ' ft, set ' + when + '.' + far))
+    busy('Starting anchor alarm...', {action: 'anchor_last', r});
+};
 $('bFix').onclick = () => busy('Checking the console, a few seconds...', {action: 'fixip'});
 $('bBak').onclick = () => busy('Saving backup...', {action: 'backup'});
 $('bTest').onclick = () => busy('Playing test alarm...', {action: 'test_alarm'});
@@ -733,6 +767,10 @@ async function stat() {
     document.querySelector('#windBtns [data-mon]').classList.toggle('on', st.limits === 'monitor');
     weatherTiles(st.weather);
     anchorInfo(st);
+    LAST = st.last_anchor;
+    $('lastRow').hidden = !LAST;
+    if (LAST) $('lastTxt').textContent = LAST.text + ', ' + Math.round(LAST.radius) + ' ft'
+      + (LAST.dist_ft == null ? '' : ', boat ' + LAST.dist_ft + ' ft away');
     $('curHouse').textContent = st.house ? '(' + st.house + ', bow 90°)' : '(not set)';
     if (st.compass) $('curCal').textContent = st.compass.calibrated ? '(offset ' + (st.compass.offset >= 0 ? '+' : '') + Math.round(st.compass.offset) + '°)' : '(not calibrated)';
   } catch (e) {}
@@ -774,7 +812,7 @@ html{scroll-padding-top:10px}
 <li>Phone <b>hotspot on</b>. Tap <b>Boat-Watch</b> to open this dashboard.</li>
 <li>First time each trip: <b>Setup and tools → Fix-IP</b>, then <b>Run system check</b>. Fix anything red.</li>
 <li>Wind: tap <b>15 / 10</b>, or <b>10 / 5</b> on a glass-calm night at short scope.</li>
-<li>Anchor: enter the <b>radius</b> (rode out + boat length + about 50 ft). Tap <b>Anchor here</b> while the boat is over the anchor as you drop it, or type the drop position from the chartplotter and tap <b>Anchor at position</b>.</li>
+<li>Anchor: enter the <b>radius</b> (rode out + boat length + about 50 ft). Tap <b>Anchor here</b> while the boat is over the anchor as you drop it, or type the drop position from the chartplotter and tap <b>Anchor at position</b>. After a restart or a Stop, <b>Anchor at last spot</b> brings back the last position and radius (a radius typed in the box replaces the saved one).</li>
 <li>Check the status tiles and swing plot, then sleep. Run <b>Anchor Pro</b> too as a second drag check.</li>
 <li>Morning: <b>Setup and tools → Stop everything</b>, or tap Monitor for the run home.</li>
 </ol></section>
@@ -864,7 +902,7 @@ html{scroll-padding-top:10px}
 <tr><td>No station data</td><td>Console on 12V power and joined to the hotspot? Tap <b>Fix-IP</b>. It finds the console and points it at the phone's current IP.</td></tr>
 <tr><td>Fix-IP can't find the console</td><td>Check the console's Wi-Fi icon. If it lost the network, set it up again from its setup page (below).</td></tr>
 <tr><td>Change console settings by hand</td><td><b>WS View Plus</b> app works on the hotspot with no internet. Or hold the console's <b>TEMP</b> button, join its setup hotspot, open <code>192.168.4.1</code>. Weather services, Customized: protocol <b>Ecowitt</b>, server = phone IP, path <code>/data/report/</code>, port <code>8080</code>, shortest interval.</td></tr>
-<tr><td>Phone restarted</td><td>Alarms do not restart by themselves. Unlock, <b>turn the hotspot back on</b>, tap Fix-IP, then tap your wind and anchor buttons again.</td></tr>
+<tr><td>Phone restarted</td><td>Alarms do not restart by themselves. Unlock, <b>turn the hotspot back on</b>, tap Boat-Watch, then Fix-IP. Start wind again, and tap <b>Anchor at last spot</b> to put the anchor alarm back where it was.</td></tr>
 <tr><td>Alarm won't stop</td><td>Tap Silence, or the Stop button. Last resort: Termux notification, <b>Exit</b>.</td></tr>
 <tr><td>Dashboard old or blank</td><td>Tap Boat-Dashboard again. It shows only data since the latest Anchor-Set.</td></tr>
 <tr><td class="a">Never tap</td><td><b>Release wakelock</b> in the Termux notification while alarms run. The phone may sleep and stop them.</td></tr>
