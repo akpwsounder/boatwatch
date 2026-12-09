@@ -521,6 +521,13 @@ const stopAsk = show => {
 $('bStopAll').onclick = () => stopAsk(true);
 $('bStopNo').onclick = () => { stopAsk(false); msg(''); };
 $('bStopYes').onclick = () => { stopAsk(false); busy('Stopping...', {action: 'stop_all'}); };
+// Shut down: two warnings, because nothing watches the boat afterward
+$('bShutdown').onclick = async () => {
+  if (!confirm('SHUT DOWN BOATWATCH?\n\nThis turns OFF the wind alarm, the anchor alarm, the watchdog and this dashboard.\n\nNothing will warn you if the wind picks up, the boat drags, or the phone battery runs low until you tap Boat-Watch again.')) return;
+  if (!confirm('Are you sure? Only do this when you are tied up or not relying on BoatWatch.\n\nTap OK to shut everything down.')) return;
+  const j = await act({action: 'shutdown'});
+  if (j) toast('BoatWatch is shutting down. Tap Boat-Watch to start it again.', true);
+};
 $('bCalT').onclick = () => { const h = parseFloat($('cTrue').value); if (h >= 0 && h <= 360) busy('Reading compass, keep the phone still...', {action: 'compass_true', h}); else msg("Enter the bow's true heading, 0 to 360"); };
 $('bCalG').onclick = () => busy('Reading compass and GPS, up to a minute...', {action: 'compass_gps'});
 $('bHouse').onclick = () => busy('Reading the Wi-Fi name...', {action: 'house_set'});

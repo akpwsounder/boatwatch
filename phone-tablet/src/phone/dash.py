@@ -289,6 +289,16 @@ def control2(f):
         for b in ("Wind-Stop", "Anchor-Stop"):
             sh(["bash", os.path.join(H, ".shortcuts", b)], 60)
         return "Wind and anchor alarms stopped"
+    if a == "shutdown":
+        # Everything off, this dashboard too. Runs a moment later on its own, so this
+        # answer reaches the page first. The next Boat-Watch tap is a fresh start.
+        subprocess.Popen(["bash", "-c",
+            "sleep 2; bash ~/.shortcuts/Wind-Stop; bash ~/.shortcuts/Anchor-Stop; "
+            "pkill -f 'w[a]tchdog.py'; pkill -f 'tablet_w[a]tch.py'; "   # [a] so these don't match this command itself
+            "for n in boatstatus windalarm anchoralarm watchdogalarm wxadvisory; do termux-notification-remove $n; done; "
+            "rm -f ~/.alarm_wind ~/.alarm_anchor ~/.alarm_watchdog ~/.alarm_volume_set; "
+            "termux-wake-unlock; pkill -f 'd[a]sh.py'"], start_new_session=True)
+        return "BoatWatch is shutting down: all alarms, the watchdog and this dashboard. Tap Boat-Watch to start it again."
     if a == "house_set":
         s = nav.wifi_ssid()
         if not s:
