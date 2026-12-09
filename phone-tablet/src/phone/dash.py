@@ -239,12 +239,6 @@ def local_ip():
 def control2(f):
     """Dashboard actions beyond the basic controls. Returns a message, or a dict with a question."""
     a = f.get("action")
-    if a == "open":                 # the Boat-Watch button: always open with wind readings
-        if running("wind.py"):
-            return "Wind already running"
-        start_wind("monitor")
-        _running.pop("wind.py", None)
-        return "Started Monitor (wind readings, no wind alarm)"
     if a == "settings_save":
         problems = settings.save({k: v for k, v in f.items() if k in settings.DEFAULTS})
         return ("Not saved. " + " ".join(p + "." for p in problems)) if problems else "Settings saved. The alarms use them within a few seconds."

@@ -87,7 +87,6 @@ def phone():
     # Main buttons
     btn(os.path.join(TK, "Boat-Watch"), "termux-wake-lock\n" + DASH +
         "for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null localhost:8081/status && break; sleep 0.5; done\n"
-        "curl -s -o /dev/null -d action=open localhost:8081/control\n"   # start Monitor if no wind script is running
         "termux-open-url http://localhost:8081\n")
     icon("Boat-Watch", task=True)
     btn(os.path.join(TK, "Silence-All"), "touch ~/wind_ack ~/anchor_ack ~/watchdog_ack\ntermux-toast 'Alarms silenced'\n")
