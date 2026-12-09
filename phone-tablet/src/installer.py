@@ -104,6 +104,9 @@ def phone():
         "termux-vibrate -d 300\n"
         "termux-toast -g bottom \"$(echo \"$r\" | sed 's/.*\"msg\": *\"//; s/\"}$//')\"\n")
     icon("Drop-Anchor", task=True)
+    # Anchor-Fit: after backing down, sets the radius to the boat's distance plus the fit margin
+    btn(os.path.join(TK, "Anchor-Fit"), "python ~/radius.py fit\n")
+    icon("Anchor-Fit", task=True)
     # Optional buttons
     for g, s in sorted(limits, key=lambda x: (float(x[0]), float(x[1]))):
         btn(os.path.join(SC, "Wind-%s-%s" % (g, s)), "pkill -f wind.py\ntermux-wake-lock\n" + WD + DASH +

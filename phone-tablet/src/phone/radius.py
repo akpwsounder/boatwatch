@@ -39,4 +39,8 @@ try:
     os.remove(os.path.expanduser("~/.anchor_radius_temp"))   # radius set: not the Drop-Anchor temporary one
 except OSError:
     pass
-toast("Anchor radius now %d ft" % new)
+if sys.argv[1] == "fit":
+    subprocess.run(["termux-vibrate", "-d", "300"])
+    toast("Anchor radius set to %d ft: boat is %d ft from the anchor, plus %d ft" % (new, d, settings.get("fit_margin_ft")))
+else:
+    toast("Anchor radius now %d ft" % new)
