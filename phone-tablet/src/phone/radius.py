@@ -35,4 +35,8 @@ else:
 
 new = max(5, new)
 open(p, "w").write(str(new))
+try:
+    os.remove(os.path.expanduser("~/.anchor_radius_temp"))   # radius set: not the Drop-Anchor temporary one
+except OSError:
+    pass
 toast("Anchor radius now %d ft" % new)

@@ -361,7 +361,9 @@ $('bFit').onclick = () => busy('Fitting radius to the boat...', {action: 'radius
 $('bRad').onclick = () => { const r = parseFloat($('ir').value); if (r > 0) act({action: 'radius', set: r}); else msg('Enter a radius in feet'); };
 $('bStopA').onclick = () => { if (confirm('Stop the anchor alarm?')) act({action: 'stop_anchor'}); };
 const busy = (t, p) => { msg(t); act(p); };
-$('bHere').onclick = () => { const r = parseFloat($('aRad').value); if (r > 0) busy('Starting anchor alarm...', {action: 'anchor', mode: 'here', r}); else msg('Enter the alarm radius in feet first'); };
+// Anchor here: with a radius typed, uses it; with the box empty, drops the anchor with the
+// temporary Drop-Anchor radius, to set after backing down
+$('bHere').onclick = () => { const r = parseFloat($('aRad').value); if (r > 0) busy('Starting anchor alarm...', {action: 'anchor', mode: 'here', r}); else busy('Dropping anchor...', {action: 'drop'}); };
 $('bPos').onclick = () => { const r = parseFloat($('aRad').value); if (!(r > 0)) { msg('Enter the alarm radius in feet first'); return; } busy('Starting anchor alarm...', {action: 'anchor', pos: $('aPos').value, r}); };
 let LAST = null;
 $('bLast').onclick = () => {
@@ -556,6 +558,7 @@ function anchorInfo(st) {
   if (st.radius == null) { div('ast off', '● Anchor alarm OFF'); return; }
   const snd = st.alarms && st.alarms.Anchor;
   if (snd) div('ast snd', '● ANCHOR ALARM SOUNDING: ' + snd);
+  else if (st.radius_temp) div('ast snd', '● Anchor dropped. Radius ' + Math.round(parseFloat(st.radius)) + ' ft is TEMPORARY: after backing down, tap Fit to boat or type the radius');
   else div('ast on', '● Anchor alarm ON, radius ' + Math.round(parseFloat(st.radius)) + ' ft');
   div('apos', st.anchor_pos ? st.anchor_pos.text : 'Anchor position: waiting for GPS');
   const la = lastSpot();

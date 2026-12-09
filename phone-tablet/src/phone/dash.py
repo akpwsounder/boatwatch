@@ -153,10 +153,18 @@ def status():
             "weather": weather.read() if running("wind.py") else None,
             "limits": readf(".wind_limits") if running("wind.py") else None,
             "radius": readf(".anchor_radius") if anchor_on() else None,
+            "radius_temp": anchor_on() and os.path.exists(os.path.join(H, ".anchor_radius_temp")),
             "anchor_pos": anchor_pos() if anchor_on() else None,
             "last_anchor": last_anchor(),
             "compass": dict(zip(("offset", "calibrated"), nav.read_offset())),
             "house": nav.read_house()}
+
+def clear_temp():
+    """A radius was set: it's no longer the Drop-Anchor temporary one."""
+    try:
+        os.remove(os.path.join(H, ".anchor_radius_temp"))
+    except OSError:
+        pass
 
 def anchor_on():
     """The anchor alarm is running: it has an anchor position and its heartbeat is fresh.
@@ -264,6 +272,15 @@ def control2(f):
                         % (nav.ddm(lat, "N", "S"), nav.ddm(lon, "E", "W"), miles)}
         start_anchor("--radius %g --lat %.7f --lon %.7f" % (r, lat, lon))
         return "Anchor alarm starting at %s %s, radius %d ft" % (nav.ddm(lat, "N", "S"), nav.ddm(lon, "E", "W"), r)
+    if a == "drop":
+        # Drop-Anchor: mark the boat's GPS position now, with a wide temporary radius
+        # until the real radius is set after backing down
+        if anchor_on() and not f.get("force"):
+            return {"msg": "", "confirm": "An anchor alarm is already running. Drop the anchor here instead, at the boat's current position?"}
+        r = settings.get("drop_radius_ft")
+        start_anchor("--radius %g --here --dropped" % r)
+        return ("Anchor dropped at the boat's current position. Temporary radius %d ft: after you've let out rode "
+                "and backed down, open the dashboard and tap Fit to boat or type the radius." % r)
     if a == "anchor_last":
         la = last_anchor()
         if not la:
@@ -423,6 +440,7 @@ def control(f):
             return "No recent GPS distance from the anchor. Try again in a minute."
         new = d + settings.get("fit_margin_ft")
         open(os.path.join(H, ".anchor_radius"), "w").write(str(new))
+        clear_temp()
         return "Anchor radius now %d ft: boat is %d ft from the anchor, plus %d ft" % (new, d, settings.get("fit_margin_ft"))
     if a == "radius":
         r = readf(".anchor_radius")
@@ -431,6 +449,7 @@ def control(f):
         new = float(f["set"]) if f.get("set") else float(r) + float(f.get("d", 0))
         new = max(5, new)
         open(os.path.join(H, ".anchor_radius"), "w").write(str(new))
+        clear_temp()
         return "Anchor radius now %d ft" % new
     if a == "wind":
         g, s = float(f["g"]), float(f["s"])

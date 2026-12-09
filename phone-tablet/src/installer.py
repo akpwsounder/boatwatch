@@ -91,6 +91,19 @@ def phone():
     icon("Boat-Watch", task=True)
     btn(os.path.join(TK, "Silence-All"), "touch ~/wind_ack ~/anchor_ack ~/watchdog_ack\ntermux-toast 'Alarms silenced'\n")
     icon("Silence-All", task=True)
+    # Drop-Anchor: one tap as the anchor goes down. Marks the GPS position with a wide
+    # temporary radius; set the real radius in the dashboard after backing down.
+    btn(os.path.join(TK, "Drop-Anchor"), "termux-wake-lock\n" + DASH +
+        "for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null localhost:8081/status && break; sleep 0.5; done\n"
+        "r=$(curl -s -d action=drop localhost:8081/control)\n"
+        "if echo \"$r\" | grep -q '\"confirm\"'; then\n"
+        "  a=$(termux-dialog confirm -t 'Drop anchor here?' -i 'An anchor alarm is already running. Move the anchor to the boat'\\''s current position?')\n"
+        "  echo \"$a\" | grep -q '\"yes\"' || { termux-toast 'Anchor not moved'; exit 0; }\n"
+        "  r=$(curl -s -d action=drop -d force=1 localhost:8081/control)\n"
+        "fi\n"
+        "termux-vibrate -d 300\n"
+        "termux-toast -g bottom \"$(echo \"$r\" | sed 's/.*\"msg\": *\"//; s/\"}$//')\"\n")
+    icon("Drop-Anchor", task=True)
     # Optional buttons
     for g, s in sorted(limits, key=lambda x: (float(x[0]), float(x[1]))):
         btn(os.path.join(SC, "Wind-%s-%s" % (g, s)), "pkill -f wind.py\ntermux-wake-lock\n" + WD + DASH +

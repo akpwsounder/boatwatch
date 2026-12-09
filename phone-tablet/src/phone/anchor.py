@@ -6,6 +6,7 @@ from nav import parse_position, ddm, dist_m
 # Alarm timing and volume are in settings.py, changeable from the dashboard (Setup and tools > Settings).
 ACK = os.path.expanduser("~/anchor_ack")
 RADIUS_FILE = os.path.expanduser("~/.anchor_radius")
+TEMP_FILE = os.path.expanduser("~/.anchor_radius_temp")   # Drop-Anchor: radius not set yet
 RESUME = os.path.expanduser("~/.resume_anchor")   # for auto-resume after a restart
 LAST = os.path.expanduser("~/.anchor_last")   # last anchor spot and radius, kept after Stop and restarts
 HB = os.path.expanduser("~/.hb_anchor")    # heartbeat for the watchdog
@@ -90,6 +91,10 @@ if not resumed:
 
 POS_FILE = os.path.expanduser("~/.anchor_pos")
 open(HB, "w").close()               # the dashboard shows the alarm as on while it waits for GPS
+if "--dropped" in sys.argv:              # Drop-Anchor: wide temporary radius until it's set
+    open(TEMP_FILE, "w").close()
+elif os.path.exists(TEMP_FILE):
+    os.remove(TEMP_FILE)
 open(RADIUS_FILE, "w").write(str(radius_ft))
 if lat is None:
     open(POS_FILE, "w").write("wait")   # no spot yet, so the old track is not shown
@@ -158,6 +163,8 @@ while True:
         r = float(open(RADIUS_FILE).read())
         if r != radius_ft:
             radius_ft = r
+            if os.path.exists(TEMP_FILE):      # a radius was set after Drop-Anchor
+                os.remove(TEMP_FILE)
             save_last(lat, lon, radius_ft)   # keep the latest radius with the last spot
     except (OSError, ValueError):
         pass
@@ -187,7 +194,8 @@ while True:
                      round(lat, 6), round(lon, 6), radius_ft])
         print(time.strftime("%I:%M:%S %p").lstrip("0"), "%d ft from anchor, GPS +/- %d ft"
               % (d_ft, fix[2] * FT), flush=True)
-        status("Anchor %d ft (limit %d)" % (d_ft, radius_ft),
+        status(("Anchor %d ft (TEMPORARY limit %d, set the radius)" if os.path.exists(TEMP_FILE)
+                else "Anchor %d ft (limit %d)") % (d_ft, radius_ft),
                "Max %d ft. GPS +/- %d ft. Updated %s"
                % (max_d, fix[2] * FT, time.strftime("%I:%M %p").lstrip("0")))
         if outside >= settings.get("anchor_confirm"):

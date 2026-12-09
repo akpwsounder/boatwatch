@@ -78,6 +78,8 @@ S("anchor_rounds", 3, 1, 30, 1, "rounds", "Anchor alarm", "Rounds per burst",
 S("anchor_repeat_min", 5, 1, 60, 1, "min", "Anchor alarm", "Pause between bursts",
   "Quiet time between bursts while still dragging.")
 S("anchor_snooze_min", 15, 1, 120, 1, "min", "Anchor alarm", "Silence lasts", "Quiet time after you tap Silence.")
+S("drop_radius_ft", 1000, 50, 3000, 10, "ft", "Anchor alarm", "Drop-Anchor temporary radius",
+  "Drop-Anchor marks the anchor spot without asking for a radius. The alarm uses this wide radius until you set the real one (Fit to boat, a typed radius or the radius buttons), so you're covered if you forget.")
 S("fit_margin_ft", 25, 0, 200, 1, "ft", "Anchor alarm", "Fit to boat adds",
   "Fit to boat sets the radius to the boat's distance from the anchor plus this.")
 S("radius_step_ft", 10, 1, 50, 1, "ft", "Anchor alarm", "Radius buttons step",
