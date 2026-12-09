@@ -136,11 +136,11 @@ function drawTS(id, series, hline, auto) {
   if (auto && isFinite(ymin)) {
     const span = Math.max(ymax - ymin, 4), mid = (ymax + ymin) / 2;
     ys = niceStep(span * 1.2 / 4); y0 = Math.floor((mid - span * 0.6) / ys) * ys; ymax = Math.ceil((mid + span * 0.6) / ys) * ys;
-  } else { ys = niceStep(ymax * 1.1 / 4); ymax = Math.ceil(ymax * 1.1 / ys) * ys; }
+  } else { ys = Math.max(1, niceStep(ymax * 1.1 / 4)); ymax = Math.ceil(ymax * 1.1 / ys) * ys; }   // whole-number steps: light wind showed 0, 1, 1, 2, 2
   const X = t => L + (t - t0) / ((t1 - t0) || 1) * (W - L - R), Y = v => T + (1 - (v - y0) / ((ymax - y0) || 1)) * (H - T - B);
   let h = '';
   for (let v = y0; v <= ymax + 1e-9; v += ys)
-    h += `<line x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--grid)"/><text x="${L - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${Math.round(v)}</text>`;
+    h += `<line x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--grid)"/><text x="${L - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${ys < 1 ? v.toFixed(1) : Math.round(v)}</text>`;
   const span = t1 - t0, n = W < 420 ? 3 : 5;
   for (let j = 0; j <= n; j++) { const t = t0 + span * j / n; h += `<text x="${X(t).toFixed(1)}" y="${H - 4}" text-anchor="${j == 0 ? 'start' : j == n ? 'end' : 'middle'}">${span > 20 * 3600 ? dayhm(t) : hm(t)}</text>`; }
   if (hline) h += `<line x1="${L}" x2="${W - R}" y1="${Y(hline).toFixed(1)}" y2="${Y(hline).toFixed(1)}" stroke="var(--alarm)" stroke-width="1.5" stroke-dasharray="6 5"/>`;
