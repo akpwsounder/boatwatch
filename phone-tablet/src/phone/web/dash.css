@@ -37,7 +37,9 @@ svg text{fill:var(--mute);font-size:11px}
 .set.wide{grid-template-columns:1fr}.set.wide .si{white-space:normal}.set input.wide{width:100%;max-width:380px;box-sizing:border-box}
 .advwarn{margin:0 4px 6px;color:var(--alarm);font-size:13px}.lv-fixed .advwarn{color:var(--mute)}
 .set input:disabled{opacity:.55}
-.set.edited input{border-color:var(--hov);border-style:dashed}
+.set select{font-size:16px;padding:8px 10px;border-radius:8px;background:var(--bg);color:var(--ink);border:1px solid var(--grid)}
+.set.mode{background:#16222f;border-radius:10px;padding:10px 8px}.set.mode .sl{font-weight:700}.custom{color:var(--hov);font-weight:600}
+.set.edited select,.set.edited input{border-color:var(--hov);border-style:dashed}
 .set.bad input{border-color:var(--alarm);border-style:solid;border-width:2px}
 .set .why{grid-column:1/-1;color:var(--alarm);font-size:13px;font-style:normal;font-weight:600}
 .setbar{position:sticky;bottom:0;background:var(--panel);padding:6px 0 8px;border-top:1px solid var(--grid);z-index:2}

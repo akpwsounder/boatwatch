@@ -400,13 +400,18 @@ async function loadSettings() {
     const locked = s.level === 'fixed' || (s.level === 'advanced' && !advUnlocked);
     const shown = s.value == null ? '' : s.value;
     const num = s.kind === 'number' || s.kind === 'off_or_number';
-    const input = num
+    const input = s.kind === 'choice'
+      ? `<select data-k="${s.key}" data-lv="${s.level}" data-was="${esc(shown)}">` + s.choices.map(([v, t]) => `<option value="${v}"${v === s.value ? ' selected' : ''}>${t}</option>`).join('') + '</select>'
+      : num
       ? `<input data-k="${s.key}" data-lv="${s.level}" data-was="${esc(shown)}" type="number" inputmode="decimal" min="${s.min}" max="${s.max}" step="${s.step}" value="${esc(shown)}"${s.kind === 'off_or_number' ? ' placeholder="off"' : ''}${locked ? ' disabled' : ''}>`
       : `<input class="wide" data-k="${s.key}" data-lv="${s.level}" data-was="${esc(shown)}" type="text" value="${esc(shown)}"${locked ? ' disabled' : ''}>`;
     const def = s.default == null ? 'off' : s.default;
-    h += `<label class="set${chg ? ' chg' : ''}${s.kind === 'pairs' ? ' wide' : ''}"><span class="sl">${s.label}</span>`
+    const modeNote = s.modes ? ' Max battery life ' + s.modes.saver + ', Balanced ' + s.modes.balanced + ', Fast ' + s.modes.fast + '.' : '';
+    const custom = s.kind === 'choice' && s.custom.length
+      ? ` <b class="custom">You changed ${s.custom.length} of this mode's settings by hand; they keep your values. Pick the mode again and save to reset them.</b>` : '';
+    h += `<label class="set${chg && s.kind !== 'choice' ? ' chg' : ''}${s.kind === 'pairs' || s.kind === 'choice' ? ' wide' : ''}${s.kind === 'choice' ? ' mode' : ''}"><span class="sl">${s.label}</span>`
       + `<span class="si">${input} ${s.unit}</span>`
-      + `<small>${s.help}${chg ? ' Default: ' + def + '.' : ''}</small></label>`;
+      + `<small>${s.help}${modeNote}${chg && s.kind !== 'choice' ? ' Unchanged: ' + def + '.' : ''}${custom}</small></label>`;
   }
   if (grp) h += '</div>';
   $('setBox').innerHTML = h;
@@ -458,12 +463,22 @@ function checkInput(i) {
   return why;
 }
 function unsaved() {
-  const n = [...document.querySelectorAll('#setBox [data-k]')].filter(i => !i.disabled && i.value !== i.dataset.was).length;
+  const n = [...document.querySelectorAll('#setBox [data-k]')].filter(i => i.value !== i.dataset.was).length;
   $('bSetSave').textContent = n ? `Save ${n} change${n > 1 ? 's' : ''}` : 'Save settings';
   $('bSetSave').classList.toggle('on', n > 0);
   if (n) { $('setMsg').textContent = `${n} unsaved change${n > 1 ? 's' : ''}`; $('setMsg').className = ''; }
 }
-$('setBox').addEventListener('input', e => { if (e.target.dataset.k) { checkInput(e.target); unsaved(); } });
+$('setBox').addEventListener('input', e => { if (e.target.dataset.k) { delete e.target.dataset.bymode; checkInput(e.target); unsaved(); } });
+// Picking a power mode fills in that mode's values, so you can see what it changes before saving
+$('setBox').addEventListener('change', e => {
+  if (e.target.dataset.k !== 'power_mode') return;
+  const m = e.target.value;
+  for (const s of SETS) if (s.modes) {
+    const i = document.querySelector(`#setBox [data-k="${s.key}"]`);
+    if (i) { i.value = s.modes[m]; i.dataset.bymode = '1'; checkInput(i); }
+  }
+  checkInput(e.target); unsaved();
+});
 $('bSetSave').onclick = async () => {
   const p = {action: 'settings_save'}, changed = [], bad = [];
   let advChanged = false;
@@ -471,8 +486,9 @@ $('bSetSave').onclick = async () => {
     if (i.dataset.lv === 'fixed' || i.disabled) return;
     p[i.dataset.k] = i.value;
     if (i.value !== i.dataset.was) {
-      changed.push(`${setLabel(i)} ${i.dataset.was === '' ? 'off' : i.dataset.was} → ${i.value === '' ? 'off' : i.value}`);
-      if (i.dataset.lv === 'advanced') advChanged = true;
+      const show = v => v === '' ? 'off' : (i.tagName === 'SELECT' ? [...i.options].find(o => o.value === v).text : v);
+      changed.push(`${setLabel(i)} ${show(i.dataset.was)} → ${show(i.value)}`);
+      if (i.dataset.lv === 'advanced' && !i.dataset.bymode) advChanged = true;
       const why = checkInput(i); if (why) bad.push(`${setLabel(i)}: ${why}`);
     }
   });
@@ -483,7 +499,8 @@ $('bSetSave').onclick = async () => {
   try { j = await (await fetch('/control', {method: 'POST', body: new URLSearchParams(p)})).json(); }
   catch (e) { setMsg('Not saved: could not reach the phone.', true); return; }
   if (/^Not saved/.test(j.msg)) { setMsg(j.msg, true); return; }   // keep what was typed
-  setMsg('Saved ✓ ' + changed.join('; ') + '. The alarms use the new values within a few seconds.');
+  const locked = [...document.querySelectorAll('#setBox [data-k]:disabled')].filter(i => i.dataset.bymode && i.value !== i.dataset.was).length;
+  setMsg('Saved ✓ ' + changed.join('; ') + (locked ? `; plus ${locked} advanced timing value${locked > 1 ? 's' : ''} set by the power mode` : '') + '. The alarms use the new values within a few seconds.');
   loadSettings();
 };
 $('bSetReset').onclick = async () => {

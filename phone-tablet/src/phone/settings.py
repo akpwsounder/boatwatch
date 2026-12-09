@@ -19,13 +19,34 @@ import json, os, re
 FILE = os.path.expanduser("~/.bw_settings.json")
 SETTINGS = []
 
+# Power modes: one choice at the top of Settings sets all of these at once. Balanced is the
+# normal default. Any of them can still be changed on its own after picking a mode.
+MODES = [("saver", "Max battery life"), ("balanced", "Balanced"), ("fast", "Fast updates")]
+PROFILES = {
+    #                        saver  balanced  fast
+    "anchor_check_sec":     (30,    15,       5),     # GPS check for the anchor alarm
+    "anchor_confirm":       (3,     4,        12),    # checks outside: 90 s, 60 s, 60 s
+    "nav_gps_sec":          (30,    10,       5),     # GPS for true wind when no anchor alarm
+    "compass_sec":          (15,    5,        2),
+    "refresh_sec":          (15,    5,        2),     # dashboard, while the screen is on
+    "watchdog_check_sec":   (60,    30,       15),
+    "wx_check_sec":         (900,   300,      60),
+    "dash_check_sec":       (300,   60,       30),
+}
+
 
 def S(key, default, lo=None, hi=None, step=1, unit="", group="", label="", help="",
       level="normal", kind="number"):
-    """kind: number; off_or_number (blank means off); pairs (like "10/5, 15/10"); text."""
+    """kind: number; off_or_number (blank means off); pairs (like "10/5, 15/10"); text; choice."""
     SETTINGS.append({"key": key, "default": default, "min": lo, "max": hi, "step": step, "unit": unit,
                      "group": group, "label": label, "help": help, "level": level, "kind": kind})
 
+
+# ---- Power
+S("power_mode", "balanced", group="Power", label="Power mode", kind="choice",
+  help="Max battery life checks GPS every 30 s and alarms after about 90 s outside the circle; the dashboard, compass and watchdog check less often. "
+       "Balanced checks GPS every 15 s and alarms after about a minute. Fast updates checks GPS every 5 s, still alarms after about a minute, "
+       "and refreshes everything quickly, using the most battery. Every alarm works in all three modes.")
 
 # ---- Alarms
 S("alarm_volume", 10, 0, 15, 1, "of 15", "Alarms", "Alarm volume",
@@ -35,8 +56,8 @@ S("alarm_volume", 10, 0, 15, 1, "of 15", "Alarms", "Alarm volume",
 S("wind_presets", "10/5, 15/10, 20/15, 25/20, 30/25", unit="gust/sustained kt", group="Wind alarm",
   label="Wind limit buttons", help="The quick wind limit buttons on the dashboard, gust/sustained in knots, separated by commas. Up to 8.",
   kind="pairs")
-S("wind_rounds", 6, 1, 30, 1, "rounds", "Wind alarm", "Rounds per burst",
-  "One round is the notification, vibration and spoken reason, about 10 seconds. 6 rounds is about a minute of alarm, then it pauses.")
+S("wind_rounds", 3, 1, 30, 1, "rounds", "Wind alarm", "Rounds per burst",
+  "One round is the notification, vibration and spoken reason, about 10 seconds. 3 rounds is about 30 seconds of alarm, then it pauses.")
 S("wind_repeat_min", 5, 1, 60, 1, "min", "Wind alarm", "Pause between bursts",
   "Quiet time between bursts while it's still too windy.")
 S("wind_snooze_min", 15, 1, 120, 1, "min", "Wind alarm", "Silence lasts", "Quiet time after you tap Silence.")
@@ -45,15 +66,15 @@ S("wind_stale_min", 5, 1, 60, 1, "min", "Wind alarm", "No data alarm after",
 
 # ---- Anchor alarm
 S("anchor_check_sec", 15, 5, 120, 1, "s", "Anchor alarm", "GPS check every",
-  "Time between GPS checks. Shorter catches a drag sooner but uses more battery.")
-S("anchor_confirm", 4, 1, 10, 1, "checks", "Anchor alarm", "Checks outside before alarming",
-  "How many GPS checks in a row must be outside the circle. With a check every 15 seconds, 4 checks means outside for about 45 seconds, 5 for a full minute.")
+  "Time between GPS checks. Shorter shows the boat's position sooner but uses more battery. Set by the power mode.")
+S("anchor_confirm", 4, 1, 20, 1, "checks", "Anchor alarm", "Checks outside before alarming",
+  "How many GPS checks in a row must be outside the circle before it alarms. Checks times the GPS check time is about how long the boat is outside: 4 checks every 15 s is about a minute.")
 S("anchor_max_acc_ft", 50, 30, 500, 1, "ft", "Anchor alarm", "Ignore GPS fixes worse than",
-  "Fixes less accurate than this are not used for the distance. Lower is stricter, but too low can set off GPS lost alarms inside a cabin.")
+  "Fixes less accurate than this are not used for the distance. If every fix stays worse than this for the GPS lost time, it alarms GPS accuracy poor, so you know the position can't be trusted.")
 S("anchor_gps_lost_min", 5, 1, 30, 1, "min", "Anchor alarm", "GPS lost alarm after",
-  "Alarm if there's no good GPS fix for this long.")
-S("anchor_rounds", 6, 1, 30, 1, "rounds", "Anchor alarm", "Rounds per burst",
-  "One round is the notification, vibration and spoken reason, about 10 seconds. 6 rounds is about a minute of alarm, then it pauses.")
+  "Alarm if there's no GPS fix at all, or only fixes worse than the accuracy limit, for this long.")
+S("anchor_rounds", 3, 1, 30, 1, "rounds", "Anchor alarm", "Rounds per burst",
+  "One round is the notification, vibration and spoken reason, about 10 seconds. 3 rounds is about 30 seconds of alarm, then it pauses.")
 S("anchor_repeat_min", 5, 1, 60, 1, "min", "Anchor alarm", "Pause between bursts",
   "Quiet time between bursts while still dragging.")
 S("anchor_snooze_min", 15, 1, 120, 1, "min", "Anchor alarm", "Silence lasts", "Quiet time after you tap Silence.")
@@ -65,8 +86,8 @@ S("radius_step_ft", 10, 1, 50, 1, "ft", "Anchor alarm", "Radius buttons step",
 # ---- Watchdog
 S("low_battery_pct", 10, 5, 80, 1, "%", "Watchdog", "Low battery alarm below",
   "Alarm when the battery is under this and the phone isn't charging.")
-S("watchdog_rounds", 6, 1, 30, 1, "rounds", "Watchdog", "Rounds per burst",
-  "One round is the notification, vibration and spoken reason, about 10 seconds. 6 rounds is about a minute of alarm, then it pauses.")
+S("watchdog_rounds", 3, 1, 30, 1, "rounds", "Watchdog", "Rounds per burst",
+  "One round is the notification, vibration and spoken reason, about 10 seconds. 3 rounds is about 30 seconds of alarm, then it pauses.")
 S("watchdog_repeat_min", 5, 1, 60, 1, "min", "Watchdog", "Pause between bursts",
   "Quiet time between bursts while the problem is still there.")
 S("watchdog_remind_min", 15, 5, 480, 1, "min", "Watchdog", "Silence lasts",
@@ -77,10 +98,14 @@ S("declination", 16.0, -60, 60, 0.5, "° east", "Compass", "Magnetic declination
   "Used until you calibrate the compass. Negative for west. About 16° east in Prince William Sound.")
 S("gps_heading_kt", 5.0, 1, 30, 0.5, "kt", "Compass", "Use GPS course above",
   "Faster than this, the GPS course is used as the bow heading instead of the compass.")
+S("compass_sec", 5, 1, 60, 1, "s", "Compass", "Read the compass every",
+  "How often the phone's compass is read for the bow heading. Set by the power mode.")
+S("nav_gps_sec", 10, 5, 120, 1, "s", "Compass", "GPS for true wind every",
+  "How often GPS speed and course are read for true wind when the anchor alarm isn't running (it shares the anchor alarm's fixes when it is). Set by the power mode.")
 S("compass_max_tilt", 25, 5, 60, 1, "°", "Compass", "Ignore compass when tilted over",
   "Compass readings are skipped when the phone is tilted more than this from flat.")
 S("house_heading", 90, 0, 359, 1, "°", "Compass", "Bow heading on house Wi-Fi",
-  "On the house Wi-Fi (set in Setup and tools), the bow is taken as pointing this way and the compass is ignored.")
+  "On the house Wi-Fi (set in Setup and tools), the bow is taken as pointing this way and the compass is ignored. Checked when the alarms start, and again if you change the house Wi-Fi.")
 
 # ---- Weather advisories
 S("press_fall_mb", 4.0, 1, 15, 0.5, "mb in 3 h", "Weather advisories", "Pressure falling fast",
@@ -116,8 +141,8 @@ S("anchor_hb_sec", 240, 120, 900, 10, "s", "Advanced", "Anchor alarm counts as s
   "The anchor alarm only checks in once per GPS check, and a GPS check can take up to a minute, so it gets longer than the wind alarm. The watchdog always allows at least the GPS check time plus the GPS waits plus a minute, so this can't cause false alarms.",
   level="advanced")
 S("watchdog_check_sec", 30, 10, 300, 5, "s", "Advanced", "Watchdog checks every",
-  "How often the watchdog checks the alarms and battery.", level="advanced")
-S("gps_wait_sec", 45, 15, 120, 5, "s", "Advanced", "GPS request wait",
+  "How often the watchdog checks the alarms and battery. Set by the power mode.", level="advanced")
+S("gps_wait_sec", 60, 15, 120, 5, "s", "Advanced", "GPS request wait",
   "Each GPS check asks Android for a new fix and waits this long for an answer. Too short and checks fail in poor signal; too long and a stuck request delays the next check.", level="advanced")
 S("last_fix_sec", 30, 5, 120, 5, "s", "Advanced", "Last known fix good for",
   "If a new fix gets no answer, Android's last known fix is used instead, but only if it's this recent. Longer accepts an older position, which can hide a drag.", level="advanced")
@@ -129,14 +154,12 @@ S("turn_deg", 15, 5, 90, 1, "°", "Advanced", "Counts as turning over",
   "A course change this big between GPS fixes counts as a turn; true wind holds its last value.",
   level="advanced")
 S("turn_hold_sec", 20, 5, 120, 5, "s", "Advanced", "Hold true wind after a turn for", "", level="advanced")
-S("house_check_sec", 60, 15, 600, 5, "s", "Advanced", "Check for house Wi-Fi every",
-  "How often the phone checks whether it's on the house Wi-Fi, to switch the fixed bow heading on or off.", level="advanced")
 S("dash_check_sec", 60, 30, 600, 10, "s", "Advanced", "Check the dashboard server every",
-  "While an alarm runs, it checks this often that the dashboard page is still being served, and restarts it after two failed checks.", level="advanced")
-S("wx_check_sec", 60, 30, 600, 10, "s", "Advanced", "Check weather advisories every",
-  "How often the wind alarm looks at pressure, temperature and humidity trends for a new advisory.", level="advanced")
+  "The dashboard page comes from a small program on the phone, separate from the alarms. If Android closes it, the alarms keep working but no screen can show the dashboard. While an alarm runs, it checks this often and restarts it after two failed checks. Set by the power mode.", level="advanced")
+S("wx_check_sec", 300, 30, 1800, 10, "s", "Advanced", "Check weather advisories every",
+  "How often the wind alarm looks at pressure, temperature and humidity trends for a new advisory. These change slowly, so every 5 minutes is plenty. Set by the power mode.", level="advanced")
 S("refresh_sec", 5, 2, 60, 1, "s", "Advanced", "Dashboard refreshes every",
-  "How often each screen asks the phone for new readings. Faster uses more battery.", level="advanced")
+  "How often each screen asks the phone for new readings, while the screen is on. Faster uses more battery. Set by the power mode.", level="advanced")
 
 # ---- Fixed: shown for reference, never changed here
 S("station_port", 8080, group="Fixed", label="Weather station port",
@@ -150,6 +173,10 @@ S("console_api_port", 45000, group="Fixed", label="Console settings port",
 
 DEFAULTS = {s["key"]: s["default"] for s in SETTINGS}
 _spec = {s["key"]: s for s in SETTINGS}
+for _k, _v in PROFILES.items():                       # keep the table and the list in step
+    assert DEFAULTS[_k] == _v[1], "%s: Balanced must equal the default" % _k
+    for _x in _v:
+        assert _spec[_k]["min"] <= _x <= _spec[_k]["max"], "%s: mode value %s out of range" % (_k, _x)
 _cache = {"mtime": None, "values": {}}
 
 
@@ -181,6 +208,9 @@ def _parse(spec, v):
         return ", ".join("%g/%g" % (float(g), float(s)) for g, s in found), None
     if kind == "text":
         return str(v), None
+    if kind == "choice":
+        v = str(v)
+        return (v, None) if v in dict(MODES) else (None, "%s: %s: pick one of the choices" % (spec["group"], label))
     if kind == "off_or_number" and (v is None or str(v).strip().lower() in ("", "off", "none")):
         return None, None
     try:
@@ -192,15 +222,27 @@ def _parse(spec, v):
     return (int(x) if x == int(x) and float(spec["step"]).is_integer() else x), None
 
 
+def mode():
+    m = _load().get("power_mode", DEFAULTS["power_mode"])
+    return m if m in dict(MODES) else DEFAULTS["power_mode"]
+
+
+def base(key):
+    """What a setting is when you haven't changed it: its power mode value, or its default."""
+    if key in PROFILES:
+        return PROFILES[key][[m for m, _ in MODES].index(mode())]
+    return DEFAULTS[key]
+
+
 def get(key):
-    """Current value of a setting: your saved change, or the default. Fixed settings
-    always give their default."""
+    """Current value of a setting: your saved change, or the power mode value, or the default.
+    Fixed settings always give their default."""
     spec = _spec[key]
     vals = _load()
     if key not in vals:
-        return spec["default"]
+        return base(key)
     v, problem = _parse(spec, vals[key])
-    return spec["default"] if problem else v
+    return base(key) if problem else v
 
 
 def pairs(key):
@@ -209,24 +251,48 @@ def pairs(key):
 
 
 def listing():
-    """Every setting with its current value, for the dashboard."""
-    return [dict(s, value=get(s["key"])) for s in SETTINGS]
+    """Every setting with its current value, for the dashboard. `default` is what it is when
+    unchanged (the power mode's value for the ones a mode sets); `modes` lists those values."""
+    out = []
+    for s in SETTINGS:
+        d = dict(s, value=get(s["key"]), default=base(s["key"]), standard=s["default"])
+        if s["key"] in PROFILES:
+            d["modes"] = dict(zip([m for m, _ in MODES], PROFILES[s["key"]]))
+        if s["kind"] == "choice":
+            d["choices"] = MODES
+            d["custom"] = [k for k in PROFILES if k in _load()]   # mode values changed by hand
+        out.append(d)
+    return out
 
 
 def save(changes):
     """Checks and saves {key: value}. Returns a list of problems; nothing is saved if any.
     Fixed settings are ignored."""
     vals, problems = dict(_load()), []
+    new_mode = changes.get("power_mode")
+    switching = new_mode in dict(MODES) and new_mode != mode()
+    before = {k: get(k) for k in PROFILES}
+    if switching:
+        for k in PROFILES:                  # a new power mode sets its values afresh
+            vals.pop(k, None)
+        if new_mode == DEFAULTS["power_mode"]:
+            vals.pop("power_mode", None)
+        else:
+            vals["power_mode"] = new_mode
+    m_index = [m for m, _ in MODES].index(vals.get("power_mode", DEFAULTS["power_mode"]))
     for k, v in changes.items():
         spec = _spec.get(k)
         if not spec or spec["level"] == "fixed":
             continue
         x, problem = _parse(spec, v)
+        if switching and k in PROFILES and not problem and x == before[k]:
+            continue                        # box not touched: the new mode's value applies
+        unchanged = PROFILES[k][m_index] if k in PROFILES else spec["default"]
         if problem:
             problems.append(problem)
-        elif x == spec["default"]:
+        elif x == unchanged:
             vals.pop(k, None)
-        else:
+        elif k != "power_mode":
             vals[k] = x
     if problems:
         return problems

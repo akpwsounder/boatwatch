@@ -131,6 +131,7 @@ boatstatus.session_volume(settings.get("alarm_volume"))
 boatstatus.keep_dash_running()
 outside = 0
 last_good = time.time()
+poor_acc_ft = None       # accuracy of the latest fix, when it was too poor to use
 quiet_until = 0
 rounds = 0
 alarming = False
@@ -167,8 +168,17 @@ while True:
     quiet_until, rounds = check_ack(quiet_until, rounds)
     now = time.time()
     reason = None
+    if fix and not good(fix[2]):
+        poor_acc_ft = fix[2] * FT
+        print(time.strftime("%I:%M:%S %p").lstrip("0"), "GPS too inaccurate to use: +/- %d ft" % poor_acc_ft, flush=True)
+        status("Anchor: GPS poor, +/- %d ft" % poor_acc_ft,
+               "Position not trusted (limit %d ft). Last good fix %d min ago. Radius %d ft"
+               % (settings.get("anchor_max_acc_ft"), (now - last_good) // 60, radius_ft))
+    elif not fix:
+        poor_acc_ft = None
     if fix and good(fix[2]):
         last_good = now
+        poor_acc_ft = None
         d_ft = dist_m(lat, lon, fix[0], fix[1]) * FT
         max_d = max(max_d, d_ft)
         outside = outside + 1 if d_ft > radius_ft else 0
@@ -183,7 +193,10 @@ while True:
         if outside >= settings.get("anchor_confirm"):
             reason = "Dragging. %d feet from anchor" % d_ft
     elif now - last_good > settings.get("anchor_gps_lost_min") * 60:
-        reason = "GPS signal lost"
+        if poor_acc_ft is not None:      # fixes are coming in, just not accurate enough to trust
+            reason = "GPS accuracy poor, plus or minus %d feet" % poor_acc_ft
+        else:
+            reason = "GPS signal lost"
     if reason and now >= quiet_until:
         boatstatus.alarm_state(STATE, reason)
         alarming = True

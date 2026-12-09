@@ -189,24 +189,28 @@ class Nav:
 
     def _loop(self):
         threading.Thread(target=self._gps_loop, daemon=True).start()
-        next_house = 0
-        while True:                     # compass every 5 seconds, never waits on GPS
-            if time.time() >= next_house:
+        house_set = None
+        while True:                     # compass every compass_sec (a setting), never waits on GPS
+            try:
+                hs = os.path.getmtime(HOUSE_FILE)
+            except OSError:
+                hs = 0
+            if hs != house_set:         # at start, and again only if the house Wi-Fi is changed
+                house_set = hs
                 was, self.house = self.house, at_house()
-                next_house = time.time() + settings.get("house_check_sec")
                 if self.house != was:
                     print("House Wi-Fi: bow fixed at %d°, compass ignored" % settings.get("house_heading") if self.house
                           else "Off the house Wi-Fi: using the compass", flush=True)
             if self.house:
                 self.heading, self.htime = settings.get("house_heading"), time.time()
-                time.sleep(5)
+                time.sleep(settings.get("compass_sec"))
                 continue
             h = magnetic_heading()
             if h and h[1] <= settings.get("compass_max_tilt"):
                 off, self.calibrated = read_offset()
                 self.heading = (h[0] + off) % 360
                 self.htime = time.time()
-            time.sleep(5)
+            time.sleep(settings.get("compass_sec"))
 
     def _gps_loop(self):
         while True:
@@ -220,7 +224,7 @@ class Nav:
                     self.turn_until = time.time() + settings.get("turn_hold_sec")
                 self.prev_cog = g["bearing"]
             self.gps = g
-            time.sleep(10)
+            time.sleep(settings.get("nav_gps_sec"))
 
     def true_wind(self, awa, aws, gust):
         if awa is None or aws is None:
