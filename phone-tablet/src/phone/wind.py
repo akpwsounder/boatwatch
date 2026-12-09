@@ -151,39 +151,46 @@ WX_SPEAK = {            # advisories also spoken once on the alarm channel; the 
 }
 
 def wx_loop():
-    """Pressure, fog, freezing spray and cabin advisories. Heads-ups, not alarms."""
-    sounded, shown = {}, None
+    """Pressure, fog, freezing spray and cabin advisories. Heads-ups, not alarms.
+    The readings the dashboard shows (pressure, trend, temperature, humidity) are updated
+    every minute, starting soon after the station's first upload. New advisories are
+    announced at most every wx_check_sec (a setting; 5 minutes unless changed)."""
+    sounded, shown, next_adv = {}, None, 0
+    time.sleep(20)
     while True:
-        time.sleep(settings.get("wx_check_sec"))
         try:
             s = weather.analyze(weather.load(4))
             weather.save(s)
+            if time.time() >= next_adv:
+                next_adv = time.time() + settings.get("wx_check_sec")
+                shown = advise(s["advisories"], sounded, shown)
         except Exception as e:
             print("weather check failed:", e, flush=True)
-            continue
-        adv = s["advisories"]
-        if not adv:
-            if shown:
-                run("termux-notification-remove", "wxadvisory")
-                shown = None
-            continue
-        text = " ".join(a[2] for a in adv)
-        now = time.time()
-        new = [a for a in adv if now - sounded.get(a[0], 0) > settings.get("wx_repeat_min") * 60]
-        base = ["termux-notification", "--id", "wxadvisory", "--title", "Weather advisory",
-                "--content", text, "--priority", "high"]
-        if new:
-            for a in new:
-                sounded[a[0]] = now
-            print(time.strftime("%I:%M:%S %p").lstrip("0"), "weather advisory:", text, flush=True)
+        time.sleep(60)
+
+def advise(adv, sounded, shown):
+    """Shows, updates or clears the advisory notification; speaks new ones. Returns what's shown."""
+    if not adv:
+        if shown:
             run("termux-notification-remove", "wxadvisory")
-            run(*(base + ["--sound"]))
-            speak = [WX_SPEAK[a[0]] for a in new if a[0] in WX_SPEAK]
-            if speak:
-                run("termux-tts-speak", "-s", "ALARM", speak[0])
-        elif text != shown:
-            run(*(base + ["--alert-once"]))
-        shown = text
+        return None
+    text = " ".join(a[2] for a in adv)
+    now = time.time()
+    new = [a for a in adv if now - sounded.get(a[0], 0) > settings.get("wx_repeat_min") * 60]
+    base = ["termux-notification", "--id", "wxadvisory", "--title", "Weather advisory",
+            "--content", text, "--priority", "high"]
+    if new:
+        for a in new:
+            sounded[a[0]] = now
+        print(time.strftime("%I:%M:%S %p").lstrip("0"), "weather advisory:", text, flush=True)
+        run("termux-notification-remove", "wxadvisory")
+        run(*(base + ["--sound"]))
+        speak = [WX_SPEAK[a[0]] for a in new if a[0] in WX_SPEAK]
+        if speak:
+            run("termux-tts-speak", "-s", "ALARM", speak[0])
+    elif text != shown:
+        run(*(base + ["--alert-once"]))
+    return text
 
 boatstatus.session_volume(settings.get("alarm_volume"))
 threading.Thread(target=alarm_loop, daemon=True).start()

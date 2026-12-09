@@ -158,8 +158,8 @@ S("turn_deg", 15, 5, 90, 1, "°", "Advanced", "Counts as turning over",
 S("turn_hold_sec", 20, 5, 120, 5, "s", "Advanced", "Hold true wind after a turn for", "", level="advanced")
 S("dash_check_sec", 60, 30, 600, 10, "s", "Advanced", "Check the dashboard server every",
   "The dashboard page comes from a small program on the phone, separate from the alarms. If Android closes it, the alarms keep working but no screen can show the dashboard. While an alarm runs, it checks this often and restarts it after two failed checks. Set by the power mode.", level="advanced")
-S("wx_check_sec", 300, 30, 1800, 10, "s", "Advanced", "Check weather advisories every",
-  "How often the wind alarm looks at pressure, temperature and humidity trends for a new advisory. These change slowly, so every 5 minutes is plenty. Set by the power mode.", level="advanced")
+S("wx_check_sec", 300, 30, 1800, 10, "s", "Advanced", "Announce weather advisories at most every",
+  "How often a new weather advisory can be announced. The pressure and humidity readings on the dashboard still update every minute. These change slowly, so every 5 minutes is plenty. Set by the power mode.", level="advanced")
 S("refresh_sec", 5, 2, 60, 1, "s", "Advanced", "Dashboard refreshes every",
   "How often each screen asks the phone for new readings, while the screen is on. Faster uses more battery. Set by the power mode.", level="advanced")
 
