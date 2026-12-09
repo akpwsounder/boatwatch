@@ -4,7 +4,7 @@
 <link rel="stylesheet" href="/web/dash.css"></head><body>
 <section class="top ctl">
  <div class="toprow"><div class="tile" id="kA" style="flex:1"><span>Last update</span><b id="tAge">--</b><span id="tAgeSub"></span></div>
-  <div class="topbtns"><button id="bClock" aria-label="Switch between AM/PM and 24-hour times">AM/PM</button><button class="stop" id="bStopAll">Stop all alarms</button></div></div>
+  <div class="topbtns"><button class="stop" id="bStopAll">Stop all alarms</button></div></div>
  <div id="stopAsk" class="stopask" hidden><span>Stop the wind and anchor alarms?</span>
   <div class="row"><button class="stopyes" id="bStopYes">Yes, stop all</button><button id="bStopNo">Cancel</button></div></div>
  <div class="ctlmsg" aria-live="polite"></div>
@@ -74,6 +74,9 @@
   <div class="row"><button id="bHouse">Use current Wi-Fi</button><button id="bHouseX">Clear</button></div>
   <details class="setwrap"><summary>Settings</summary>
   <p class="sethint">Alarm timing, volume, compass and weather advisory levels. Changes take effect within a few seconds, no reinstall needed.</p>
+  <div class="setgrp lv-screen"><h3>This screen</h3>
+  <label class="set wide mode"><span class="sl">Time format</span><span class="si"><select id="selClock"><option value="12">AM/PM (2:15 PM)</option><option value="24">24-hour (14:15)</option></select></span>
+  <small>Times on this phone or tablet's dashboard. Each screen keeps its own choice, and it applies right away, no Save needed. Log files always use 24-hour times.</small></label></div>
   <div id="setBox"></div>
   <div class="setbar"><div class="row"><button id="bSetSave">Save settings</button><button id="bSetReset">Reset all to defaults</button></div>
   <div id="setMsg" aria-live="polite"></div></div>

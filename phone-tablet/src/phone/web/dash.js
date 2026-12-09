@@ -304,11 +304,12 @@ async function load() {
 }
 const ro = new ResizeObserver(() => drawAll());
 for (const id of ['plot', 'tsW', 'tsD', 'tsP', 'tsT']) ro.observe($(id));
-const clockBtn = () => { $('bClock').textContent = H24 ? '24 h clock' : 'AM/PM clock'; };
-clockBtn();
-$('bClock').onclick = () => {
-  H24 = !H24; try { localStorage.setItem('bwClock', H24 ? '24' : '12'); } catch (e) {}
-  clockBtn(); tiles(); drawAll();
+// Time format (Settings > This screen): kept on each screen, applies right away
+$('selClock').value = H24 ? '24' : '12';
+$('selClock').onchange = () => {
+  H24 = $('selClock').value === '24'; try { localStorage.setItem('bwClock', H24 ? '24' : '12'); } catch (e) {}
+  tiles(); drawAll();
+  if (typeof toast === 'function') toast('Time format on this screen: ' + (H24 ? '24-hour' : 'AM/PM') + ' ✓');
 };
 wxhBtns(); chBtns();
 $('chBtns').onclick = e => {
