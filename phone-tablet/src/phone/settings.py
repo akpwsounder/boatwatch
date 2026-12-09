@@ -70,7 +70,7 @@ S("anchor_check_sec", 15, 5, 120, 1, "s", "Anchor alarm", "GPS check every",
 S("anchor_confirm", 4, 1, 20, 1, "checks", "Anchor alarm", "Checks outside before alarming",
   "How many GPS checks in a row must be outside the circle before it alarms. Checks times the GPS check time is about how long the boat is outside: 4 checks every 15 s is about a minute.")
 S("anchor_max_acc_ft", 50, 30, 500, 1, "ft", "Anchor alarm", "Ignore GPS fixes worse than",
-  "Fixes less accurate than this are not used for the distance. If every fix stays worse than this for the GPS lost time, it alarms GPS accuracy poor, so you know the position can't be trusted.")
+  "Fixes less accurate than this are not used for the distance. If every fix stays worse than this for the GPS lost time, it sounds the GPS signal lost alarm and says the accuracy, so you know the position can't be trusted.")
 S("anchor_gps_lost_min", 5, 1, 30, 1, "min", "Anchor alarm", "GPS lost alarm after",
   "Alarm if there's no GPS fix at all, or only fixes worse than the accuracy limit, for this long.")
 S("anchor_rounds", 3, 1, 30, 1, "rounds", "Anchor alarm", "Rounds per burst",

@@ -194,7 +194,7 @@ while True:
             reason = "Dragging. %d feet from anchor" % d_ft
     elif now - last_good > settings.get("anchor_gps_lost_min") * 60:
         if poor_acc_ft is not None:      # fixes are coming in, just not accurate enough to trust
-            reason = "GPS accuracy poor, plus or minus %d feet" % poor_acc_ft
+            reason = "GPS signal lost. Accuracy poor, plus or minus %d feet" % poor_acc_ft
         else:
             reason = "GPS signal lost"
     if reason and now >= quiet_until:
