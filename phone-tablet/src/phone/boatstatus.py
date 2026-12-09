@@ -1,6 +1,6 @@
 """Shared by the wind alarm, anchor alarm and watchdog: the status notification, alarm
 volume, sounding an alarm, and keeping the dashboard server running."""
-import os, subprocess, threading, time
+import os, subprocess, threading, time, json
 import settings
 HOME = os.path.expanduser("~")
 
@@ -36,6 +36,7 @@ def sound_alarm(nid, title, spoken, reason, ack, first_round):
         "--content", reason, "--priority", "max", "--vibrate", "500,1000,500", "--sound",
         "--button1", "Silence", "--button1-action", "touch " + ack)
     run("termux-vibrate", "-d", "1500", "-f")
+    session_volume(settings.get("alarm_volume"))   # undo anything that raised it, before speaking
     run("termux-tts-speak", "-s", "ALARM", spoken + " " + reason)
 
 NAMES = ["wind", "anchor"]
@@ -45,14 +46,42 @@ def _path(name):
 
 VOL_MARK = os.path.join(HOME, ".alarm_volume_set")
 
-def session_volume(level):
-    """Set the alarm volume once per session. Volume-button changes are kept after that,
-    until both alarms are stopped."""
-    if os.path.exists(VOL_MARK):
-        return
+def _alarm_volume_now():
     try:
-        subprocess.run(["termux-volume", "alarm", str(level)], timeout=30)
-        open(VOL_MARK, "w").close()
+        for s in json.loads(run("termux-volume", timeout=20)):
+            if s.get("stream") == "alarm":
+                return int(s["volume"])
+    except Exception:
+        pass
+    return None
+
+def session_volume(level):
+    """Sets the alarm volume when the first alarm starts, and checks it again at the start
+    of every alarm burst:
+      - the Alarm volume setting was changed: use the new setting
+      - something else raised the volume (like the Clock timer that buzzes the band): put it back
+      - you turned it down with the volume buttons during an alarm: keep yours
+    Cleared when all alarms are stopped, so the next start uses the setting again."""
+    try:
+        mark = json.load(open(VOL_MARK))
+    except Exception:
+        mark = None
+    now = _alarm_volume_now()
+    if mark is None or mark.get("setting") != level:
+        target = level
+    elif now is not None and now > mark.get("set", level):
+        target = mark["set"]              # raised by something else
+    elif now is not None and now < mark.get("set", level):
+        mark["set"] = now                 # turned down by hand: keep it
+        target = None
+    else:
+        target = None
+    try:
+        if target is not None:
+            subprocess.run(["termux-volume", "alarm", str(target)], timeout=30)
+            mark = {"setting": level, "set": target}
+        with open(VOL_MARK, "w") as f:
+            json.dump(mark, f)
     except Exception as e:
         print("volume set failed:", e, flush=True)
 

@@ -250,7 +250,9 @@ function ages() {
   const newest = used.length ? used : [aw, aa].filter(v => v != null);
   $('tAge').textContent = newest.length ? fmt(Math.min(...newest)) + ' ago' : '--';
   $('tAgeSub').textContent = `wind ${fmt(aw)}${useW ? '' : ' (off)'}, GPS ${fmt(aa)}${useA ? '' : ' (off)'}`;
-  $('kA').classList.toggle('warn', (useW && aw != null && aw > 120) || (useA && aa != null && aa > 120));
+  const late = (useW && aw != null && aw > 120) || (useA && aa != null && aa > 120);
+  $('kA').classList.toggle('warn', late);
+  $('kA').classList.toggle('fresh', !late && used.length > 0);   // green: everything a running alarm needs is current
 }
 function drawAll() {
   drawPlot();

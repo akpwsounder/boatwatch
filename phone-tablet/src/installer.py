@@ -85,7 +85,10 @@ def phone():
         if os.path.basename(p) != "Wind-Stop":
             os.remove(p)
     # Main buttons
-    btn(os.path.join(TK, "Boat-Watch"), "termux-wake-lock\n" + DASH +
+    btn(os.path.join(TK, "Boat-Watch"),
+        "for i in $(seq 1 20); do [ -e ~/.bw_shutting_down ] || break; sleep 0.5; done\n"   # let a Shut down finish first
+        "rm -f ~/.bw_shutting_down\n"
+        "termux-wake-lock\n" + DASH +
         "for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null localhost:8081/status && break; sleep 0.5; done\n"
         "termux-open-url http://localhost:8081\n")
     icon("Boat-Watch", task=True)
@@ -149,8 +152,8 @@ def phone():
             os.remove(old)
     print()
     print("BoatWatch is installed (version %s)." % VERSION)
-    print("Add two buttons to your home screen: long-press > Widgets > Termux:Widget,")
-    print("open tasks/ and choose Boat-Watch, then again for Silence-All.")
+    print("Add four buttons to your home screen: long-press > Widgets > Termux:Widget,")
+    print("open tasks/ and choose Boat-Watch, then again for Silence-All, Drop-Anchor and Anchor-Fit.")
     print("Tap Boat-Watch to open the dashboard, then Setup and tools > Run system check.")
 
 def tablet():
