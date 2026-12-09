@@ -1,6 +1,6 @@
 # BOATWATCH_TABLET_SETUP: installs the BoatWatch tablet monitor.
 #   Tablet:  python bw-tablet-setup.py
-# Built from phone-tablet/src/ by dev/build.py. Same version as the phone installer.
+# Built from phone-tablet/src/ by build/build.py. Same version as the phone installer.
 # Safe to run again to update.
 import os, subprocess, time, base64
 VERSION = '2026-12-08k'

@@ -12,7 +12,7 @@ This is a homemade aid, not a replacement for good anchoring and keeping a watch
 | `phone-tablet/src/` | **The real code.** `phone/` has the phone scripts (wind and anchor alarms, dashboard server, GPS and compass, watchdog), `phone/settings.py` every adjustable setting with its default and range, `phone/web/` the dashboard page (`dash.html`, `dash.css`, `dash.js`) and guide, `tablet/` the tablet scripts, `icons/` the button icons, `installer.py` what the installer does, and `VERSION` the version number. |
 | `pi/` | **BoatWatch Pi**, the standalone Raspberry Pi version: `bw-pi.py` runs on the Pi, and `bw-pi-link-setup.py` sets up a phone or tablet to follow it. Not yet run on real hardware. |
 | `tools/` | `bw-tool-forecast-check.py`, run on a computer to compare your wind logs with NWS marine forecasts. |
-| `dev/` | `build.py` packs `phone-tablet/src/` into the two installers. After any change in `src/`, run `python dev/build.py`. |
+| `build/` | `build.py` packs `phone-tablet/src/` into the two installers. After any change in `src/`, run `python build/build.py`. (This folder is not the `dev` branch.) |
 | `CHANGELOG.md` | Every version and what changed, newest first. |
 
 ## Branches: tested and testing

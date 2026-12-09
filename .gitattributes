@@ -1,3 +1,3 @@
-# The installers are built by dev/build.py and pack every script onto a few very long lines.
+# The installers are built by build/build.py and pack every script onto a few very long lines.
 # Read phone-tablet/src/ for changes.
 phone-tablet/bw-*-setup.py -diff

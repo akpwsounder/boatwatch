@@ -3,17 +3,17 @@
 #   Tablets: use bw-tablet-setup.py (this file still accepts "tablet" too)
 # Safe to run again to update: your old files are saved to a backup folder first.
 import os, re, sys, glob, shutil, time, base64, subprocess
-VERSION = None   # filled in by dev/build.py from src/VERSION
+VERSION = None   # filled in by build/build.py from src/VERSION
 H = os.path.expanduser("~")
 SC = os.path.join(H, ".shortcuts")
 TK = os.path.join(SC, "tasks")
 ID = os.path.join(SC, "icons")
-FILES = {}      # filled in by dev/build.py: the scripts in src/phone/, by file name
-EXTRA = {}      # filled in by dev/build.py: src/phone/extra/ (restore.sh, RESTORE.txt)
-WEB = {}        # filled in by dev/build.py: src/phone/web/ (dashboard page, style, script, guide), put in ~/bw-web
-TABLET = None   # filled in by dev/build.py: src/tablet/tablet_watch.py
-TABLET_DASH = None   # filled in by dev/build.py: src/tablet/tablet_dash.py
-ICONS = {}      # filled in by dev/build.py: src/icons/*.png, base64
+FILES = {}      # filled in by build/build.py: the scripts in src/phone/, by file name
+EXTRA = {}      # filled in by build/build.py: src/phone/extra/ (restore.sh, RESTORE.txt)
+WEB = {}        # filled in by build/build.py: src/phone/web/ (dashboard page, style, script, guide), put in ~/bw-web
+TABLET = None   # filled in by build/build.py: src/tablet/tablet_watch.py
+TABLET_DASH = None   # filled in by build/build.py: src/tablet/tablet_dash.py
+ICONS = {}      # filled in by build/build.py: src/icons/*.png, base64
 SB = "#!/data/data/com.termux/files/usr/bin/bash\n"
 WD = "pgrep -f watchdog.py >/dev/null || (nohup python ~/watchdog.py >/dev/null 2>&1 &)\n"
 DASH = "pgrep -f dash.py >/dev/null || (nohup python ~/dash.py >/dev/null 2>&1 &)\n"

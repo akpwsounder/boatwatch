@@ -1,6 +1,6 @@
 """Build both installers from the readable source in phone-tablet/src/.
 
-    python dev/build.py
+    python build/build.py
 
 phone-tablet/src/ is the real code. Edit the files there:
     src/VERSION              the version number, like 2026-12-08g
@@ -60,18 +60,18 @@ for name, text in list(DATA["FILES"].items()) + [("tablet_watch.py", DATA["TABLE
     compile(text, name, "exec")      # stop here if a script has a syntax error
 
 
-# ---- Phone installer: src/installer.py with each "filled in by dev/build.py" line filled in
+# ---- Phone installer: src/installer.py with each "filled in by build/build.py" line filled in
 def fill(template, data):
     out, done = [], set()
     for line in template.split("\n"):
-        m = re.match(r"(\w+) = .*# filled in by dev/build\.py", line)
+        m = re.match(r"(\w+) = .*# filled in by build/build\.py", line)
         if m and m.group(1) in data:
             line = "%s = %r" % (m.group(1), data[m.group(1)])
             done.add(m.group(1))
         out.append(line)
     missing = set(data) - done
     if missing:
-        raise SystemExit("No 'filled in by dev/build.py' line for: " + ", ".join(sorted(missing)))
+        raise SystemExit("No 'filled in by build/build.py' line for: " + ", ".join(sorted(missing)))
     return "\n".join(out)
 
 
@@ -100,7 +100,7 @@ parts["ICONS"] = "ICONS = %r" % {k: v for k, v in DATA["ICONS"].items() if k.sta
 out = [
     "# BOATWATCH_TABLET_SETUP: installs the BoatWatch tablet monitor.",
     "#   Tablet:  python bw-tablet-setup.py",
-    "# Built from phone-tablet/src/ by dev/build.py. Same version as the phone installer.",
+    "# Built from phone-tablet/src/ by build/build.py. Same version as the phone installer.",
     "# Safe to run again to update.",
     "import os, subprocess, time, base64",
 ]
