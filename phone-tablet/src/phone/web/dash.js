@@ -263,23 +263,25 @@ function drawAll() {
   setHover(hoverT);
 }
 // Weather chart window, remembered on this device
-let WXH = 12;
+let WXH = 12, CH = 12;   // hours shown: weather charts, and wind/anchor charts (each remembered on this screen)
 try { const v = parseInt(localStorage.getItem('bwWxh')); if ([12, 24, 48].includes(v)) WXH = v; } catch (e) {}
+try { const v = parseInt(localStorage.getItem('bwCh')); if ([12, 24, 48].includes(v)) CH = v; } catch (e) {}
+function chBtns() { document.querySelectorAll('#chBtns [data-h]').forEach(b => b.classList.toggle('on', +b.dataset.h === CH)); }
 function wxhBtns() {
   document.querySelectorAll('#wxhBtns [data-h]').forEach(b => b.classList.toggle('on', +b.dataset.h === WXH));
   document.querySelectorAll('.wxh').forEach(e => { e.textContent = WXH; });
 }
-// The first load gets the whole history shown (chart_hours setting). After that the page asks only for rows newer than
+// The first load gets the whole history shown (12, 24 or 48 h). After that the page asks only for rows newer than
 // the ones it has, and redraws only when something changed (or once a minute, as old rows age out).
 let haveData = false, drawnAt = 0;
 async function load() {
   try {
     const last = rows => rows.length ? rows[rows.length - 1][0] : 0;
-    let url = '/data?wxh=' + WXH;
+    let url = '/data?wxh=' + WXH + '&h=' + CH;
     if (haveData) url += '&after_w=' + last(D.wind) + '&after_a=' + last(D.anchor) + '&wx_t=' + encodeURIComponent(D.wx_t || '');
     const r = await fetch(url, {cache: 'no-store'});
     const N = await r.json(); fetchedAt = Date.now();
-    if (haveData && N.hours !== D.hours) { haveData = false; return load(); }   // history setting changed
+    if (haveData && N.hours !== D.hours) { haveData = false; return load(); }   // chart hours changed
     fails = 0; downSince = null;
     let changed = N.full || N.wind.length || N.anchor.length || N.wx
       || N.anchor_live !== D.anchor_live || JSON.stringify(N.anchor_at) !== JSON.stringify(D.anchor_at);
@@ -308,7 +310,12 @@ $('bClock').onclick = () => {
   H24 = !H24; try { localStorage.setItem('bwClock', H24 ? '24' : '12'); } catch (e) {}
   clockBtn(); tiles(); drawAll();
 };
-wxhBtns();
+wxhBtns(); chBtns();
+$('chBtns').onclick = e => {
+  const b = e.target.closest('[data-h]'); if (!b) return;
+  CH = +b.dataset.h; try { localStorage.setItem('bwCh', CH); } catch (e) {}
+  chBtns(); haveData = false; load();
+};
 $('wxhBtns').onclick = e => {
   const b = e.target.closest('[data-h]'); if (!b) return;
   WXH = +b.dataset.h; try { localStorage.setItem('bwWxh', WXH); } catch (e) {}
@@ -403,6 +410,7 @@ async function loadSettings() {
   }
   if (grp) h += '</div>';
   $('setBox').innerHTML = h;
+  unsaved();
   const adv = $('bAdv');
   if (adv) adv.onclick = () => {
     if (!advUnlocked && !confirm('Unlock advanced settings?\n\nThese control how the watchdog, GPS and dashboard work. A wrong value can stop an alarm from going off or set off false alarms. Only change them if you know why.')) return;
@@ -423,22 +431,67 @@ function applySettings() {
       + '<button data-mon="1">Monitor</button><button class="stop" id="bStopW">Stop wind</button>';
   }
 }
+// Feedback: a pop-up at the bottom of the screen, plus a message right under the Save button
+let toastTimer = null;
+function toast(text, bad) {
+  const t = $('toast'); t.textContent = text; t.className = 'show' + (bad ? ' bad' : '');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.className = ''; }, bad ? 9000 : 5000);
+}
+const setMsg = (text, bad) => { $('setMsg').textContent = text; $('setMsg').className = bad ? 'bad' : ''; toast(text, bad); };
+const setLabel = i => { const s = SETS.find(x => x.key === i.dataset.k); return (s ? s.group + ': ' : '') + i.closest('.set').querySelector('.sl').textContent; };
+// Checks one box as it's typed in: red with the reason if it's out of range
+function checkInput(i) {
+  const s = SETS.find(x => x.key === i.dataset.k);
+  let why = '';
+  if (s && (s.kind === 'number' || s.kind === 'off_or_number')) {
+    const v = i.value.trim();
+    if (v === '' ) { if (s.kind === 'number') why = 'needs a number'; }
+    else if (isNaN(+v)) why = 'not a number';
+    else if (+v < s.min || +v > s.max) why = `must be from ${s.min} to ${s.max}` + (/^of /.test(s.unit) ? '' : ' ' + s.unit);
+  } else if (s && s.kind === 'pairs' && !/\d+(\.\d+)?\s*\/\s*\d+/.test(i.value)) why = 'type pairs like 15/10, separated by commas';
+  const box = i.closest('.set');
+  box.classList.toggle('bad', !!why);
+  box.classList.toggle('edited', i.value !== i.dataset.was);
+  let w = box.querySelector('.why');
+  if (why) { if (!w) { w = document.createElement('em'); w.className = 'why'; box.appendChild(w); } w.textContent = 'Not saved: ' + why; }
+  else if (w) w.remove();
+  return why;
+}
+function unsaved() {
+  const n = [...document.querySelectorAll('#setBox [data-k]')].filter(i => !i.disabled && i.value !== i.dataset.was).length;
+  $('bSetSave').textContent = n ? `Save ${n} change${n > 1 ? 's' : ''}` : 'Save settings';
+  $('bSetSave').classList.toggle('on', n > 0);
+  if (n) { $('setMsg').textContent = `${n} unsaved change${n > 1 ? 's' : ''}`; $('setMsg').className = ''; }
+}
+$('setBox').addEventListener('input', e => { if (e.target.dataset.k) { checkInput(e.target); unsaved(); } });
 $('bSetSave').onclick = async () => {
-  const p = {action: 'settings_save'};
+  const p = {action: 'settings_save'}, changed = [], bad = [];
   let advChanged = false;
   document.querySelectorAll('#setBox [data-k]').forEach(i => {
     if (i.dataset.lv === 'fixed' || i.disabled) return;
     p[i.dataset.k] = i.value;
-    if (i.dataset.lv === 'advanced' && i.value !== i.dataset.was) advChanged = true;
+    if (i.value !== i.dataset.was) {
+      changed.push(`${setLabel(i)} ${i.dataset.was === '' ? 'off' : i.dataset.was} → ${i.value === '' ? 'off' : i.value}`);
+      if (i.dataset.lv === 'advanced') advChanged = true;
+      const why = checkInput(i); if (why) bad.push(`${setLabel(i)}: ${why}`);
+    }
   });
+  if (bad.length) { setMsg('Not saved. ' + bad.join('. ') + '.', true); document.querySelector('#setBox .bad').scrollIntoView({block: 'center'}); return; }
+  if (!changed.length) { setMsg('Nothing to save: no settings were changed.'); return; }
   if (advChanged && !confirm('You changed an advanced setting.\n\nThis might stop BoatWatch from working properly: alarms could go off late, not at all, or by mistake. If anything acts strangely, come back here and tap Reset all to defaults.\n\nSave anyway?')) return;
-  const j = await act(p);
-  if (j && !/^Not saved/.test(j.msg)) loadSettings();   // keep what was typed if it wasn't saved
+  let j;
+  try { j = await (await fetch('/control', {method: 'POST', body: new URLSearchParams(p)})).json(); }
+  catch (e) { setMsg('Not saved: could not reach the phone.', true); return; }
+  if (/^Not saved/.test(j.msg)) { setMsg(j.msg, true); return; }   // keep what was typed
+  setMsg('Saved ✓ ' + changed.join('; ') + '. The alarms use the new values within a few seconds.');
+  loadSettings();
 };
 $('bSetReset').onclick = async () => {
   if (!confirm('Put every setting back to its default?')) return;
   advUnlocked = false;
-  await act({action: 'settings_reset'}); loadSettings();
+  const j = await act({action: 'settings_reset'});
+  if (j) setMsg('All settings are back to their defaults ✓');
+  loadSettings();
 };
 loadSettings();
 // Stop all alarms: needs a second tap on Yes. The question goes away by itself (stopall_timeout_sec).

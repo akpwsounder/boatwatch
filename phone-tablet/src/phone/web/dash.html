@@ -25,6 +25,7 @@
  <div class="row"><input id="ig" inputmode="decimal" placeholder="gust"><input id="is" inputmode="decimal" placeholder="sustained"><button id="bWind">Set</button></div>
  <div class="ctlmsg" aria-live="polite"></div>
  </div>
+  <div class="ctl row" id="chBtns" style="margin:8px 0 2px;align-items:center"><span style="color:var(--mute);font-size:14px">Wind and anchor charts:</span><button data-h="12">12 h</button><button data-h="24">24 h</button><button data-h="48">48 h</button></div>
   <h2>Wind and gust, kt, last <span class="hrs">12</span> h</h2><div class="ts"><svg class="f" id="tsW"></svg></div>
   <div class="legend" style="margin-top:-4px"><span><span class="sw" style="background:var(--gust)"></span>gust</span><span><span class="sw" style="background:var(--wind)"></span>sustained</span></div>
 </section>
@@ -74,7 +75,8 @@
   <details class="setwrap"><summary>Settings</summary>
   <p class="sethint">Alarm timing, volume, compass and weather advisory levels. Changes take effect within a few seconds, no reinstall needed.</p>
   <div id="setBox"></div>
-  <div class="row"><button id="bSetSave">Save settings</button><button id="bSetReset">Reset all to defaults</button></div>
+  <div class="setbar"><div class="row"><button id="bSetSave">Save settings</button><button id="bSetReset">Reset all to defaults</button></div>
+  <div id="setMsg" aria-live="polite"></div></div>
   </details>
   <h2>System check</h2>
   <div class="row"><button id="bChk">Run system check</button></div>
@@ -83,4 +85,5 @@
  <p style="margin:6px 4px 2px;font-size:14px"><a href="/help" style="color:#7cc4ff">Guide and checklists</a></p>
 </section>
 </main>
-<script src="/web/dash.js"></script></body></html>
+<script src="/web/dash.js"></script><div id="toast" role="status" aria-live="polite"></div>
+</body></html>

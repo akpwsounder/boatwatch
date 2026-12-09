@@ -19,6 +19,15 @@ def battery():
     except ValueError:
         return None
 
+def max_age(age_setting):
+    """How long a heartbeat may be quiet before that alarm counts as stopped. The anchor alarm
+    checks in once per GPS check, so it always gets at least one full check (wait between
+    checks, GPS request and last known fix) plus a minute, whatever the setting says."""
+    limit = settings.get(age_setting)
+    if age_setting == "anchor_hb_sec":
+        limit = max(limit, settings.get("anchor_check_sec") + settings.get("gps_wait_sec") + 15 + 60)
+    return limit
+
 def problems(unplugged_since):
     """List of (key, message). Battery alarms only when the phone is not actually charging."""
     found = []
@@ -26,7 +35,7 @@ def problems(unplugged_since):
     for name, (path, age_setting) in HB.items():
         if os.path.exists(path):
             watching = True
-            if time.time() - os.path.getmtime(path) > settings.get(age_setting):
+            if time.time() - os.path.getmtime(path) > max_age(age_setting):
                 found.append(("stopped " + name, "%s has stopped running. Tap its button to restart it" % name))
     if not watching:
         return found, None

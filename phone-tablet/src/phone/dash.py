@@ -4,13 +4,11 @@ import boatlog, nav, weather, settings
 
 PORT = 8081
 WX_HOURS = 12   # weather charts open at 12 hours (12, 24 or 48 with the buttons)
-
-def hours():
-    """Hours of wind, distance and swing track the dashboard shows (a setting)."""
-    return settings.get("chart_hours")
+CHART_HOURS = (12, 24, 48)   # wind, distance and swing charts: 12, 24 or 48 hours, picked on each screen
+MAX_HOURS = 48               # logs kept in memory for the charts
 
 def read_rows(kind, cols, newest_only=False, since=None):
-    cutoff = since if since is not None else time.time() - hours() * 3600
+    cutoff = since if since is not None else time.time() - MAX_HOURS * 3600
     rows = []
     files = [p for p in glob.glob(os.path.join(boatlog._dir(), kind + "_*.csv"))
              if os.path.getmtime(p) >= cutoff]
@@ -44,24 +42,21 @@ def read_rows(kind, cols, newest_only=False, since=None):
 # the lines added since the last read.
 _logs = {}                  # (file, columns) -> {"pos": bytes read, "idx": column positions, "rows": [...]}
 _log_lock = threading.Lock()
-_logs_hours = [None]
 
-def log_rows(kind, cols, after=None):
-    """Rows from the last hours() of `kind` logs: [unix, col1, col2, ...], oldest first.
+def log_rows(kind, cols, after=None, hours=12):
+    """Rows from the last `hours` of `kind` logs: [unix, col1, col2, ...], oldest first.
     With `after`, only rows logged after that unix time."""
-    cutoff = time.time() - hours() * 3600
+    keep = time.time() - MAX_HOURS * 3600      # the cache holds the longest chart window
+    cutoff = max(keep, time.time() - hours * 3600, (after or 0) + 1)
     cols = tuple(cols)
     out, seen = [], set()
     with _log_lock:
-        if _logs_hours[0] != hours():          # history setting changed: read the files again
-            _logs.clear()
-            _logs_hours[0] = hours()
         for p in glob.glob(os.path.join(boatlog._dir(), kind + "_*.csv")):
             try:
                 st = os.stat(p)
             except OSError:
                 continue
-            if st.st_mtime < cutoff:
+            if st.st_mtime < keep:
                 continue
             key = (p, cols)
             seen.add(key)
@@ -92,9 +87,10 @@ def log_rows(kind, cols, after=None):
                     row[0] = int(row[0])
                     c["rows"].append(row)
             rows = c["rows"]
-            if rows and rows[0][0] < cutoff:
-                rows = c["rows"] = [r for r in rows if r[0] >= cutoff]
-            out.extend(rows if after is None else [r for r in rows if r[0] > after])
+            if rows and rows[0][0] < keep:
+                rows = c["rows"] = [r for r in rows if r[0] >= keep]
+            if rows and rows[-1][0] >= cutoff:
+                out.extend(r for r in rows if r[0] >= cutoff)
         for key in [k for k in _logs if k[1] == cols and k not in seen
                     and os.path.basename(k[0]).startswith(kind + "_")]:
             del _logs[key]                               # file is now older than the history shown
@@ -352,7 +348,7 @@ def check():
     if running("wind.py"):
         # Time of the last reading actually logged from the station. (The wind script's status
         # file also changes when it starts, so it can look fresh with no station connected.)
-        w = log_rows("wind", ["wind_kt"])
+        w = log_rows("wind", ["wind_kt"], hours=MAX_HOURS)
         age = time.time() - w[-1][0] if w else 1e9
         if age < 60:
             add("Weather station", "ok", "Last reading %d s ago" % age)
@@ -360,7 +356,7 @@ def check():
             ago = "%d min" % (age // 60) if age < 5400 else "%.1f hours" % (age / 3600)
             add("Weather station", "fail", "Last reading %s ago. Tap Fix-IP, check the console is powered and on the hotspot." % ago)
         else:
-            add("Weather station", "fail", "No readings in the last %d hours. Tap Fix-IP, check the console is powered and on the hotspot." % hours())
+            add("Weather station", "fail", "No readings in the last %d hours. Tap Fix-IP, check the console is powered and on the hotspot." % MAX_HOURS)
         s = weather.read()
         if s and s.get("baro_mb") is not None and s.get("humidity") is not None:
             add("Pressure and humidity", "ok", "%.1f mb, %.0f°F, humidity %.0f%%%s" % (
@@ -444,8 +440,8 @@ def control(f):
 WIND_COLS = ["wind_kt", "gust_kt", "wind_dir", "true_dir", "true_kt", "true_gust_kt", "sog_kt", "heading_src", "heading_true"]
 ANCHOR_COLS = ["lat", "lon", "accuracy_ft", "dist_ft", "anchor_lat", "anchor_lon", "radius_ft"]
 
-def data(wxh=WX_HOURS, after_w=None, after_a=None, wx_t=None):
-    # Every chart covers the last hours() across all log files, so trends carry through
+def data(wxh=WX_HOURS, after_w=None, after_a=None, wx_t=None, hours=12):
+    # Every chart covers the last `hours` (12, 24 or 48, picked on each screen) across all log files, so trends carry through
     # stops, restarts and Monitor. The page picks out the current anchor spot for the swing plot.
     # A page that already has the data sends the time of its newest rows (after_w, after_a)
     # and gets only what is new; it sends wx_t to skip weather rows it already has.
@@ -454,10 +450,10 @@ def data(wxh=WX_HOURS, after_w=None, after_a=None, wx_t=None):
     wx_t2, wx = wx_rows(wxh)
     return {
         "now": int(time.time()),
-        "hours": hours(),
+        "hours": hours,
         "full": after_w is None,
-        "wind": log_rows("wind", WIND_COLS, after_w),
-        "anchor": log_rows("anchor", ANCHOR_COLS, after_a),
+        "wind": log_rows("wind", WIND_COLS, after_w, hours),
+        "anchor": log_rows("anchor", ANCHOR_COLS, after_a, hours),
         "anchor_live": live,
         "anchor_at": [pos["lat"], pos["lon"]] if pos else None,
         "wx": None if wx_t == wx_t2 else wx,
@@ -502,8 +498,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return int(q[k][0])
                 except (KeyError, ValueError):
                     return default
+            h = qnum("h", 12)
             body = json.dumps(data(qnum("wxh", WX_HOURS), qnum("after_w"), qnum("after_a"),
-                                   q.get("wx_t", [None])[0]), separators=(",", ":")).encode()
+                                   q.get("wx_t", [None])[0], h if h in CHART_HOURS else 12),
+                              separators=(",", ":")).encode()
             ctype = "application/json"
         else:
             body, ctype = web_file("dash.html")

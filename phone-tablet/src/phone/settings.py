@@ -36,7 +36,7 @@ S("wind_presets", "10/5, 15/10, 20/15, 25/20, 30/25", unit="gust/sustained kt", 
   label="Wind limit buttons", help="The quick wind limit buttons on the dashboard, gust/sustained in knots, separated by commas. Up to 8.",
   kind="pairs")
 S("wind_rounds", 6, 1, 30, 1, "rounds", "Wind alarm", "Rounds per burst",
-  "How many times it sounds in a row, about 10 seconds each, before pausing.")
+  "One round is the notification, vibration and spoken reason, about 10 seconds. 6 rounds is about a minute of alarm, then it pauses.")
 S("wind_repeat_min", 5, 1, 60, 1, "min", "Wind alarm", "Pause between bursts",
   "Quiet time between bursts while it's still too windy.")
 S("wind_snooze_min", 15, 1, 120, 1, "min", "Wind alarm", "Silence lasts", "Quiet time after you tap Silence.")
@@ -46,31 +46,31 @@ S("wind_stale_min", 5, 1, 60, 1, "min", "Wind alarm", "No data alarm after",
 # ---- Anchor alarm
 S("anchor_check_sec", 15, 5, 120, 1, "s", "Anchor alarm", "GPS check every",
   "Time between GPS checks. Shorter catches a drag sooner but uses more battery.")
-S("anchor_confirm", 2, 1, 10, 1, "checks", "Anchor alarm", "Checks outside before alarming",
-  "How many GPS checks in a row must be outside the circle. 2 ignores a single GPS jump.")
-S("anchor_max_acc_ft", 165, 30, 500, 1, "ft", "Anchor alarm", "Ignore GPS fixes worse than",
-  "Fixes less accurate than this are not used for the distance.")
-S("anchor_gps_lost_min", 3, 1, 30, 1, "min", "Anchor alarm", "GPS lost alarm after",
+S("anchor_confirm", 4, 1, 10, 1, "checks", "Anchor alarm", "Checks outside before alarming",
+  "How many GPS checks in a row must be outside the circle. With a check every 15 seconds, 4 checks means outside for about 45 seconds, 5 for a full minute.")
+S("anchor_max_acc_ft", 50, 30, 500, 1, "ft", "Anchor alarm", "Ignore GPS fixes worse than",
+  "Fixes less accurate than this are not used for the distance. Lower is stricter, but too low can set off GPS lost alarms inside a cabin.")
+S("anchor_gps_lost_min", 5, 1, 30, 1, "min", "Anchor alarm", "GPS lost alarm after",
   "Alarm if there's no good GPS fix for this long.")
 S("anchor_rounds", 6, 1, 30, 1, "rounds", "Anchor alarm", "Rounds per burst",
-  "How many times it sounds in a row before pausing.")
-S("anchor_repeat_min", 2, 1, 60, 1, "min", "Anchor alarm", "Pause between bursts",
+  "One round is the notification, vibration and spoken reason, about 10 seconds. 6 rounds is about a minute of alarm, then it pauses.")
+S("anchor_repeat_min", 5, 1, 60, 1, "min", "Anchor alarm", "Pause between bursts",
   "Quiet time between bursts while still dragging.")
-S("anchor_snooze_min", 10, 1, 120, 1, "min", "Anchor alarm", "Silence lasts", "Quiet time after you tap Silence.")
+S("anchor_snooze_min", 15, 1, 120, 1, "min", "Anchor alarm", "Silence lasts", "Quiet time after you tap Silence.")
 S("fit_margin_ft", 25, 0, 200, 1, "ft", "Anchor alarm", "Fit to boat adds",
   "Fit to boat sets the radius to the boat's distance from the anchor plus this.")
-S("radius_step_ft", 5, 1, 50, 1, "ft", "Anchor alarm", "Radius buttons step",
+S("radius_step_ft", 10, 1, 50, 1, "ft", "Anchor alarm", "Radius buttons step",
   "How much the radius − and + buttons on the dashboard change the radius.")
 
 # ---- Watchdog
-S("low_battery_pct", 20, 5, 80, 1, "%", "Watchdog", "Low battery alarm below",
+S("low_battery_pct", 10, 5, 80, 1, "%", "Watchdog", "Low battery alarm below",
   "Alarm when the battery is under this and the phone isn't charging.")
 S("watchdog_rounds", 6, 1, 30, 1, "rounds", "Watchdog", "Rounds per burst",
-  "How many times it sounds in a row before pausing.")
+  "One round is the notification, vibration and spoken reason, about 10 seconds. 6 rounds is about a minute of alarm, then it pauses.")
 S("watchdog_repeat_min", 5, 1, 60, 1, "min", "Watchdog", "Pause between bursts",
   "Quiet time between bursts while the problem is still there.")
-S("watchdog_remind_min", 60, 5, 480, 1, "min", "Watchdog", "Reminder after Silence",
-  "A silenced problem that's still there alarms again after this long.")
+S("watchdog_remind_min", 15, 5, 480, 1, "min", "Watchdog", "Silence lasts",
+  "Quiet time after you tap Silence. A problem that's still there alarms again after this long.")
 
 # ---- Compass
 S("declination", 16.0, -60, 60, 0.5, "° east", "Compass", "Magnetic declination",
@@ -106,35 +106,35 @@ S("wx_repeat_min", 60, 10, 480, 5, "min", "Weather advisories", "Repeat the same
   "The same advisory sounds again at most this often.")
 
 # ---- Dashboard
-S("chart_hours", 12, 3, 48, 1, "h", "Dashboard", "Charts and swing track cover",
-  "Hours of wind, distance and swing track on the dashboard. Longer uses a little more battery.")
 S("stopall_timeout_sec", 10, 5, 60, 1, "s", "Dashboard", "Stop all question closes after",
   "The Yes / Cancel question after Stop all alarms goes away by itself after this long.")
 
 # ---- Advanced: locked in the dashboard until confirmed
 S("wind_hb_sec", 180, 60, 900, 10, "s", "Advanced", "Wind alarm counts as stopped after",
-  "The watchdog alarms if the wind alarm hasn't checked in for this long.", level="advanced")
+  "The wind alarm checks in every few seconds. If it hasn't for this long, it has crashed or Android closed it, and the watchdog alarms.", level="advanced")
 S("anchor_hb_sec", 240, 120, 900, 10, "s", "Advanced", "Anchor alarm counts as stopped after",
-  "The watchdog alarms if the anchor alarm hasn't checked in for this long. Must be well over the GPS check time plus the GPS wait, or it alarms by mistake.",
+  "The anchor alarm only checks in once per GPS check, and a GPS check can take up to a minute, so it gets longer than the wind alarm. The watchdog always allows at least the GPS check time plus the GPS waits plus a minute, so this can't cause false alarms.",
   level="advanced")
 S("watchdog_check_sec", 30, 10, 300, 5, "s", "Advanced", "Watchdog checks every",
   "How often the watchdog checks the alarms and battery.", level="advanced")
 S("gps_wait_sec", 45, 15, 120, 5, "s", "Advanced", "GPS request wait",
-  "How long to wait for a new GPS fix before using a recent last known one.", level="advanced")
+  "Each GPS check asks Android for a new fix and waits this long for an answer. Too short and checks fail in poor signal; too long and a stuck request delays the next check.", level="advanced")
 S("last_fix_sec", 30, 5, 120, 5, "s", "Advanced", "Last known fix good for",
-  "A last known GPS fix this recent is used when a new request gets no answer.", level="advanced")
+  "If a new fix gets no answer, Android's last known fix is used instead, but only if it's this recent. Longer accepts an older position, which can hide a drag.", level="advanced")
 S("min_sog_kt", 0.7, 0.2, 3, 0.1, "kt", "Advanced", "Counts as stopped below",
-  "Slower than this counts as not moving (GPS noise), for true wind.", level="advanced")
+  "GPS shows a little speed even when you're still. Below this, the boat counts as stopped, so true wind isn't skewed by that noise. Only used for true wind, not the anchor alarm.", level="advanced")
 S("true_wind_smooth_sec", 60, 10, 300, 5, "s", "Advanced", "True wind averaged over",
   "Underway, true wind is averaged over this long.", level="advanced")
 S("turn_deg", 15, 5, 90, 1, "°", "Advanced", "Counts as turning over",
   "A course change this big between GPS fixes counts as a turn; true wind holds its last value.",
   level="advanced")
 S("turn_hold_sec", 20, 5, 120, 5, "s", "Advanced", "Hold true wind after a turn for", "", level="advanced")
-S("house_check_sec", 60, 15, 600, 5, "s", "Advanced", "Check for house Wi-Fi every", "", level="advanced")
+S("house_check_sec", 60, 15, 600, 5, "s", "Advanced", "Check for house Wi-Fi every",
+  "How often the phone checks whether it's on the house Wi-Fi, to switch the fixed bow heading on or off.", level="advanced")
 S("dash_check_sec", 60, 30, 600, 10, "s", "Advanced", "Check the dashboard server every",
-  "The alarms restart the dashboard server if it stops. Checked this often.", level="advanced")
-S("wx_check_sec", 60, 30, 600, 10, "s", "Advanced", "Check weather advisories every", "", level="advanced")
+  "While an alarm runs, it checks this often that the dashboard page is still being served, and restarts it after two failed checks.", level="advanced")
+S("wx_check_sec", 60, 30, 600, 10, "s", "Advanced", "Check weather advisories every",
+  "How often the wind alarm looks at pressure, temperature and humidity trends for a new advisory.", level="advanced")
 S("refresh_sec", 5, 2, 60, 1, "s", "Advanced", "Dashboard refreshes every",
   "How often each screen asks the phone for new readings. Faster uses more battery.", level="advanced")
 
@@ -177,7 +177,7 @@ def _parse(spec, v):
     if kind == "pairs":
         found = re.findall(r"(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)", str(v))
         if not found or len(found) > 8:
-            return None, "%s: type 1 to 8 pairs like 15/10, separated by commas" % label
+            return None, "%s: %s: type 1 to 8 pairs like 15/10, separated by commas" % (spec["group"], label)
         return ", ".join("%g/%g" % (float(g), float(s)) for g, s in found), None
     if kind == "text":
         return str(v), None
@@ -186,9 +186,9 @@ def _parse(spec, v):
     try:
         x = float(v)
     except (TypeError, ValueError):
-        return None, "%s: not a number" % label
+        return None, "%s: %s: not a number" % (spec["group"], label)
     if not lo <= x <= hi:
-        return None, "%s: must be from %g to %g %s" % (label, lo, hi, unit)
+        return None, ("%s: %s: must be from %g to %g %s" % (spec["group"], label, lo, hi, "" if unit.startswith("of ") else unit)).strip()
     return (int(x) if x == int(x) and float(spec["step"]).is_integer() else x), None
 
 
