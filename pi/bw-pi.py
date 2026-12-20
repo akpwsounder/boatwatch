@@ -2,14 +2,18 @@
 """BoatWatch Pi: wind alarm, anchor alarm, 12 V buzzer, Silence button and dashboard.
 
 Wind comes from the Ecowitt WS3900 (Customized server, Ecowitt protocol).
-Position comes from the USB GPS through gpsd.
+Position, course, speed and heading come from the boat's NMEA 2000 network
+through a USB CAN adapter (Innomaker USB2CAN), which shows up as can0. The Pi
+only listens: it never sends anything onto the network.
+  PGN 129025  position (the GPS puck)
+  PGN 129026  course and speed over ground
+  PGN 127250  heading (the Simrad Precision-9), which turns the wind sensor's
+              boat-relative direction into a true direction
+  PGN 127258  magnetic variation (usually from the GPS)
 Dashboard for the phone and tablets: http://192.168.50.1:8080/
 
 Physical button: short press = silence, hold 3 s = set anchor here
 (2 short chirps = anchor set, 4 chirps = no GPS fix yet).
-
-Compass (optional): Adafruit BNO085 on I2C gives boat heading, which turns
-the wind sensor's boat-relative direction into a true direction.
 
 Shore alerts (optional): a Meshtastic radio on USB sends alarm messages to a
 second Meshtastic radio you carry ashore. No internet needed.
@@ -19,17 +23,17 @@ post. The Pi reads its Bluetooth "Instant Readout" broadcast, so no pairing and
 no wiring to the Pi. Needs: pip install victron-ble, plus BATTERY_MAC and
 BATTERY_KEY below (from VictronConnect: Product info > Instant readout details).
 """
-import glob, json, math, os, queue, subprocess, threading, time
+import glob, json, math, os, queue, socket, struct, subprocess, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 from gpiozero import Button, DigitalOutputDevice
-from gps import gps, WATCH_ENABLE, WATCH_NEWSTYLE
 
 # ---- Settings you can change ----
 DEFAULT_RADIUS_FT = 300.0  # radius right after setting the anchor, until you tap Fit
 FIT_MARGIN_FT = 25.0       # Fit radius = current distance from anchor + this
 WIND_STALE_S = 120         # alarm if no weather data for this long (wind alarm on)
 GPS_STALE_S = 60           # alarm if no GPS fix for this long (anchor alarm on)
+HEADING_STALE_S = 10       # heading counts as lost after this long without a reading
 PORT = 8080
 RELAY_PIN = 17             # GPIO17, physical pin 11
 BUTTON_PIN = 27            # GPIO27, physical pin 13
@@ -37,7 +41,10 @@ SETTINGS_FILE = os.path.expanduser("~/bw-pi/settings.json")
 
 MPH_TO_KT = 0.868976
 FT_PER_DEG = 364812.0      # feet per degree of latitude
-GPS_COURSE_MIN_KT = 3.0    # boat speed needed to set the compass from GPS course
+GPS_COURSE_MIN_KT = 3.0    # boat speed needed to trim the heading from GPS course
+CAN_PORT = "can0"          # the USB CAN adapter
+MAG_VARIATION = 16.0       # degrees, east positive; used only if no device on the network sends it
+SOURCE_SWITCH_S = 5        # use another device's GPS or heading if the current one goes quiet this long
 MESH_PORT = None           # Meshtastic radio's port; None = find the RAK radio automatically
 MESH_REPEAT_MIN = 5        # repeat shore alerts this often while an alarm is still sounding
 MESH_STATUS_MIN = 60       # "all OK" message to shore this often; 0 turns it off
@@ -52,19 +59,19 @@ LOW_VOLTS_MIN = 3          # voltage must stay low this many minutes (ignores wi
 # Saved settings: survive reboots and power cuts
 settings = {"wind_on": True, "gust": 15.0, "sustained": 10.0,
             "anchor": None, "radius": DEFAULT_RADIUS_FT,
-            "compass_offset": 0.0, "compass_reversed": False}
+            "compass_offset": 0.0}
 # Live readings: not saved
 state = {"wind_kt": None, "gust_kt": None, "wind_dir": None, "wind_time": 0.0,
          "lat": None, "lon": None, "gps_time": 0.0, "distance_ft": None,
          "track": None, "speed_kt": None,
-         "raw_yaw": None, "heading": None, "true_wind_dir": None,
-         "compass_accuracy": None, "compass_time": 0.0,
+         "raw_heading": None, "heading": None, "true_wind_dir": None, "compass_time": 0.0,
+         "variation": None, "variation_from": None, "variation_time": 0.0,
+         "n2k_up": False, "n2k_time": 0.0, "n2k_sources": {},
          "volts": None, "batt_temp_c": None, "batt_time": 0.0, "batt_low_since": None,
          "alarms": [], "sounding": False}
 silenced = set()
 lock = threading.Lock()
 alarm = None  # the relay, set up in main()
-compass = None  # the BNO085, set up in compass_loop()
 mesh = None  # the Meshtastic radio, set up in mesh_loop()
 mesh_queue = queue.Queue(maxsize=10)
 
@@ -104,17 +111,16 @@ def update_distance():
         state["distance_ft"] = None
 
 
-def compass_heading(raw_yaw):
-    """Turn the sensor's raw yaw into a true heading using the saved offset."""
-    h = raw_yaw if settings["compass_reversed"] else -raw_yaw
-    return (h + settings["compass_offset"]) % 360
+def compass_heading(raw_heading):
+    """True heading from the network, plus any trim set from the dashboard."""
+    return (raw_heading + settings["compass_offset"]) % 360
 
 
 def update_heading():
-    if state["raw_yaw"] is None:
+    if state["raw_heading"] is None or time.monotonic() - state["compass_time"] > HEADING_STALE_S:
         state["heading"] = state["true_wind_dir"] = None
         return
-    state["heading"] = compass_heading(state["raw_yaw"])
+    state["heading"] = compass_heading(state["raw_heading"])
     if state["wind_dir"] is not None:
         state["true_wind_dir"] = (state["heading"] + state["wind_dir"]) % 360
     else:
@@ -135,7 +141,7 @@ def check_alarms(now):
             out.append(("wind", "Wind %.0f kt, gusts %.0f kt" % (s["wind_kt"], s["gust_kt"])))
     if settings["anchor"]:
         if now - s["gps_time"] > GPS_STALE_S:
-            out.append(("nogps", "No GPS fix"))
+            out.append(("nogps", "No GPS fix. Is the NMEA 2000 network on?"))
         elif s["distance_ft"] is not None and s["distance_ft"] > settings["radius"]:
             out.append(("drag", "Anchor drag: %.0f ft from anchor" % s["distance_ft"]))
     if LOW_VOLTS and battery_fresh(now) and s["volts"] < LOW_VOLTS:
@@ -216,20 +222,15 @@ def command(action, value):
 
 
 def compass_command(action, value):
-    """Compass setup from the dashboard. Called with the lock held."""
-    if state["raw_yaw"] is None or time.monotonic() - state["compass_time"] > 10:
-        return "Compass not reading. Check its cable and run System check"
-    if action == "compass_reverse":
-        settings["compass_reversed"] = not settings["compass_reversed"]
-        msg = "Compass direction reversed. Set the heading again"
-    elif action == "compass_save":
-        if compass is None:
-            return "Compass not connected"
-        try:
-            compass.save_calibration_data()
-        except Exception as e:
-            return "Could not save calibration: %s" % e
-        return "Compass calibration saved in the sensor"
+    """Heading trim from the dashboard. Called with the lock held."""
+    if action == "compass_clear":
+        settings["compass_offset"] = 0.0
+        msg = "Heading trim cleared"
+        save_settings()
+        update_heading()
+        return msg
+    if state["raw_heading"] is None or time.monotonic() - state["compass_time"] > HEADING_STALE_S:
+        return "No heading from the NMEA 2000 network. Run System check"
     else:
         if action == "compass_gps":
             if state["speed_kt"] is None or state["speed_kt"] < GPS_COURSE_MIN_KT or state["track"] is None:
@@ -238,8 +239,9 @@ def compass_command(action, value):
         else:  # compass_set: heading typed in by hand
             true_heading = float(value) % 360
         settings["compass_offset"] = 0.0
-        settings["compass_offset"] = (true_heading - compass_heading(state["raw_yaw"])) % 360
-        msg = "Heading set to %.0f°" % true_heading
+        trim = (true_heading - compass_heading(state["raw_heading"]) + 180) % 360 - 180
+        settings["compass_offset"] = trim
+        msg = "Heading set to %.0f° (trim %+.0f°)" % (true_heading, trim)
     save_settings()
     update_heading()
     return msg
@@ -358,9 +360,25 @@ def system_check():
             return "not available"
     with lock:
         wind_age, gps_age = now - state["wind_time"], now - state["gps_time"]
-        compass_age, accuracy = now - state["compass_time"], state["compass_accuracy"]
+        compass_age = now - state["compass_time"]
+        n2k_up, n2k_age, n2k_seen = state["n2k_up"], now - state["n2k_time"], state["n2k_time"] > 0
+        sources = dict(state["n2k_sources"])
+        variation, var_from = state["variation"], state["variation_from"]
         batt_age, batt_seen = now - state["batt_time"], state["batt_time"] > 0
-    accuracy_words = {0: "unreliable", 1: "low", 2: "medium", 3: "high"}
+    if not n2k_up:
+        n2k_words = "adapter not found. Is the USB2CAN plugged in?"
+    elif not n2k_seen:
+        n2k_words = "adapter OK, no data. Network powered? CAN-H and CAN-L the right way round?"
+    else:
+        n2k_words = "data %.0f s ago" % n2k_age
+    if "gps" in sources:
+        gps_words = "device %d, last fix %.0f s ago" % (sources["gps"], gps_age)
+    else:
+        gps_words = "no position on the network since start"
+    if "heading" in sources and compass_age < HEADING_STALE_S:
+        hdg_words = "device %d, variation %s" % (sources["heading"], var_words(variation, var_from))
+    else:
+        hdg_words = "no heading on the network (optional)"
     if not BATTERY_MAC:
         batt_words = "not set up (optional)"
     elif not batt_seen:
@@ -369,10 +387,9 @@ def system_check():
         batt_words = "last reading %.0f s ago" % batt_age
     return [
         ["Weather station", wind_age < WIND_STALE_S, "last report %.0f s ago" % wind_age],
-        ["GPS", gps_age < GPS_STALE_S, "last fix %.0f s ago" % gps_age if state["gps_time"] else "no fix since start"],
-        ["Compass", compass_age < 10,
-         ("reading, accuracy %s" % accuracy_words.get(accuracy, "unknown")) if state["compass_time"]
-         else "not detected (optional)"],
+        ["NMEA 2000", n2k_up and n2k_seen and n2k_age < 10, n2k_words],
+        ["GPS", "gps" in sources and gps_age < GPS_STALE_S, gps_words],
+        ["Heading", compass_age < HEADING_STALE_S, hdg_words],
         ["Battery sensor", batt_seen and batt_age < BATTERY_STALE_S, batt_words],
         ["Shore radio", mesh is not None, "connected" if mesh is not None else "not connected (optional)"],
         ["Power", run(["vcgencmd", "get_throttled"]) == "throttled=0x0", run(["vcgencmd", "get_throttled"])],
@@ -440,60 +457,149 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-def gps_loop():
-    while True:
-        try:
-            for report in gps(mode=WATCH_ENABLE | WATCH_NEWSTYLE):
-                if report.get("class") == "TPV" and report.get("mode", 0) >= 2:
-                    with lock:
-                        state["lat"], state["lon"] = report.get("lat"), report.get("lon")
-                        state["gps_time"] = time.monotonic()
-                        state["track"] = report.get("track")
-                        speed = report.get("speed")  # metres per second
-                        state["speed_kt"] = None if speed is None else speed * 1.943844
-                        update_distance()
-        except Exception as e:
-            print("GPS error, retrying:", e)
-            time.sleep(5)
+def var_words(variation, var_from):
+    if variation is None:
+        return "unknown"
+    return "%.1f° %s (%s)" % (abs(variation), "E" if variation >= 0 else "W", var_from)
 
 
-def quaternion_to_yaw(i, j, k, real):
-    """Yaw angle in degrees from the sensor's rotation quaternion."""
-    return math.degrees(math.atan2(2 * (real * k + i * j), 1 - 2 * (j * j + k * k)))
+# ---- NMEA 2000 ----
+PGN_POSITION, PGN_COG_SOG, PGN_HEADING, PGN_VARIATION = 129025, 129026, 127250, 127258
+RAD = 0.0001 * 180 / math.pi   # NMEA 2000 angles are in units of 0.0001 radian
 
 
-def compass_loop():
-    """Read the BNO085 compass if one is connected. Runs quietly without one."""
-    global compass
-    try:
-        import board, busio
-        from adafruit_bno08x import BNO_REPORT_ROTATION_VECTOR
-        from adafruit_bno08x.i2c import BNO08X_I2C
-    except ImportError:
-        print("Compass library not installed; running without a compass")
+def frame_pgn(can_id):
+    """Split a 29-bit NMEA 2000 CAN id into (pgn, source address)."""
+    can_id &= 0x1FFFFFFF
+    pf = (can_id >> 16) & 0xFF
+    ps = (can_id >> 8) & 0xFF
+    dp = (can_id >> 24) & 0x3
+    pgn = (dp << 16) | (pf << 8) | (ps if pf >= 240 else 0)
+    return pgn, can_id & 0xFF
+
+
+def u16(data, i):
+    v = struct.unpack_from("<H", data, i)[0]
+    return None if v >= 0xFFFD else v   # 0xFFFF = not available, 0xFFFE/0xFFFD = error/reserved
+
+
+def s16(data, i):
+    v = struct.unpack_from("<h", data, i)[0]
+    return None if v >= 0x7FFD else v
+
+
+def s32(data, i):
+    v = struct.unpack_from("<i", data, i)[0]
+    return None if v >= 0x7FFFFFFD else v
+
+
+def decode(pgn, data):
+    """Turn one single-frame message into a dict of readings, or None."""
+    if len(data) < 8:
+        return None
+    if pgn == PGN_POSITION:
+        lat, lon = s32(data, 0), s32(data, 4)
+        if lat is None or lon is None or (lat == 0 and lon == 0):
+            return None
+        return {"lat": lat * 1e-7, "lon": lon * 1e-7}
+    if pgn == PGN_COG_SOG:
+        cog, sog = u16(data, 2), u16(data, 4)
+        return {"cog": None if cog is None else cog * RAD,
+                "cog_magnetic": (data[1] & 0x03) == 1,
+                "sog_kt": None if sog is None else sog * 0.01 * 1.943844}
+    if pgn == PGN_HEADING:
+        hdg = u16(data, 1)
+        if hdg is None:
+            return None
+        dev, var = s16(data, 3), s16(data, 5)
+        return {"heading": hdg * RAD, "magnetic": (data[7] & 0x03) == 1,
+                "deviation": None if dev is None else dev * RAD,
+                "variation": None if var is None else var * RAD}
+    if pgn == PGN_VARIATION:
+        var = s16(data, 4)
+        return None if var is None else {"variation": var * RAD}
+    return None
+
+
+def take_source(kind, src, now):
+    """Stick with one device per reading, switching only if it goes quiet."""
+    sources, times = state["n2k_sources"], state.setdefault("n2k_source_times", {})
+    if kind in sources and sources[kind] != src and now - times.get(kind, 0) < SOURCE_SWITCH_S:
+        return False
+    sources[kind], times[kind] = src, now
+    return True
+
+
+def current_variation(now):
+    """Variation sent on the network in the last 10 minutes, else the setting."""
+    if state["variation"] is not None and now - state["variation_time"] < 600:
+        return state["variation"]
+    state["variation"], state["variation_from"] = MAG_VARIATION, "setting"
+    return MAG_VARIATION
+
+
+def handle(pgn, src, data):
+    """Apply one NMEA 2000 message. Called with the lock held."""
+    r = decode(pgn, data)
+    if r is None:
         return
+    now = time.monotonic()
+    if pgn == PGN_POSITION and take_source("gps", src, now):
+        state["lat"], state["lon"] = r["lat"], r["lon"]
+        state["gps_time"] = now
+        update_distance()
+    elif pgn == PGN_COG_SOG and take_source("gps_cog", src, now):
+        cog = r["cog"]
+        if cog is not None and r["cog_magnetic"]:
+            cog = (cog + current_variation(now)) % 360
+        state["track"], state["speed_kt"] = cog, r["sog_kt"]
+    elif pgn == PGN_VARIATION:
+        state["variation"], state["variation_from"] = r["variation"], "device %d" % src
+        state["variation_time"] = now
+    elif pgn == PGN_HEADING and take_source("heading", src, now):
+        hdg = r["heading"]
+        if r["magnetic"]:
+            if r["variation"] is not None:
+                state["variation"], state["variation_from"] = r["variation"], "device %d" % src
+                state["variation_time"] = now
+            hdg += (r["deviation"] or 0) + current_variation(now)
+        state["raw_heading"] = hdg % 360
+        state["compass_time"] = now
+        update_heading()
+
+
+def n2k_loop():
+    """Listen to the NMEA 2000 network on can0. Keeps retrying if the adapter is missing."""
+    frame = struct.Struct("=IB3x8s")   # Linux SocketCAN frame: id, length, data
+    warned = False
     while True:
         try:
-            i2c = busio.I2C(board.SCL, board.SDA, frequency=400000)
-            compass = BNO08X_I2C(i2c)
-            compass.enable_feature(BNO_REPORT_ROTATION_VECTOR)
-            print("Compass connected")
+            sock = socket.socket(socket.PF_CAN, socket.SOCK_RAW, socket.CAN_RAW)
+            sock.bind((CAN_PORT,))
+            sock.settimeout(5)
+            with lock:
+                state["n2k_up"] = True
+            print("NMEA 2000 adapter connected on", CAN_PORT)
+            warned = False
             while True:
-                yaw = quaternion_to_yaw(*compass.quaternion)
                 try:
-                    accuracy = compass.calibration_status
-                except Exception:
-                    accuracy = None
+                    raw = sock.recv(16)
+                except socket.timeout:
+                    continue
+                can_id, length, data = frame.unpack(raw)
+                if not can_id & 0x80000000:   # NMEA 2000 uses extended (29-bit) ids only
+                    continue
+                pgn, src = frame_pgn(can_id)
                 with lock:
-                    state["raw_yaw"] = yaw
-                    state["compass_accuracy"] = accuracy
-                    state["compass_time"] = time.monotonic()
-                    update_heading()
-                time.sleep(0.5)
-        except Exception as e:
-            compass = None
-            print("Compass not responding, retrying in 30 s:", e)
-            time.sleep(30)
+                    state["n2k_time"] = time.monotonic()
+                    handle(pgn, src, data[:length])
+        except OSError as e:
+            with lock:
+                state["n2k_up"] = False
+            if not warned:
+                print("NMEA 2000 adapter not available, retrying every 10 s:", e)
+                warned = True
+            time.sleep(10)
 
 
 def main():
@@ -515,8 +621,7 @@ def main():
 
     button.when_pressed = pressed
     button.when_held = held
-    threading.Thread(target=gps_loop, daemon=True).start()
-    threading.Thread(target=compass_loop, daemon=True).start()
+    threading.Thread(target=n2k_loop, daemon=True).start()
     threading.Thread(target=mesh_loop, daemon=True).start()
     threading.Thread(target=battery_loop, daemon=True).start()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
@@ -529,6 +634,7 @@ def main():
     while True:
         with lock:
             now = time.monotonic()
+            update_heading()  # drops the heading once it goes stale
             state["alarms"] = check_alarms(now)
             kinds = {kind for kind, _ in state["alarms"]}
             silenced.intersection_update(kinds)  # a cleared alarm re-arms
@@ -606,14 +712,12 @@ table{width:100%;border-collapse:collapse}td{padding:6px;border-bottom:1px solid
 <div><span class="big" id="volts">--</span> V <span class="dim">at the battery switch</span></div>
 <div class="dim" id="battinfo"></div>
 </div>
-<h2>Compass</h2>
-<div><span class="big" id="hdg">--</span>&deg; heading <span id="acc"></span></div>
+<h2>Heading</h2>
+<div><span class="big" id="hdg">--</span>&deg; true <span class="dim" id="acc"></span></div>
 <div class="row" style="margin-top:8px">
- <button onclick="cmd('compass_gps')">Set from GPS course</button>
- <button onclick="ask('compass_set','Boat heading in degrees true, from the chartplotter')">Enter heading</button>
-</div><div class="row" style="margin-top:8px">
- <button onclick="if(confirm('Reverse the compass direction?'))cmd('compass_reverse')">Reverse direction</button>
- <button onclick="cmd('compass_save')">Save calibration</button>
+ <button onclick="cmd('compass_gps')">Trim from GPS course</button>
+ <button onclick="ask('compass_set','Boat heading in degrees true')">Enter heading</button>
+ <button onclick="if(confirm('Clear the heading trim?'))cmd('compass_clear')">Clear trim</button>
 </div>
 <h2>Setup and tools</h2>
 <div class="row">
@@ -654,7 +758,8 @@ function load(){fetch('/json').then(r=>r.json()).then(d=>{
  document.getElementById('dir').textContent=f0(d.wind_dir);
  document.getElementById('truewind').textContent=d.true_wind_dir==null?'':'True wind from '+f0(d.true_wind_dir)+'\\u00b0';
  document.getElementById('hdg').textContent=f0(d.heading);
- document.getElementById('acc').textContent=d.heading==null?'(no compass)':(d.compass_accuracy==null?'':'(accuracy '+['unreliable','low','medium','high'][d.compass_accuracy]+')');
+ document.getElementById('acc').textContent=d.heading==null?'(no heading on NMEA 2000)':
+  'from NMEA 2000'+(d.compass_offset?', trim '+(d.compass_offset>0?'+':'')+Math.round(d.compass_offset)+'\\u00b0':'');
  battery(d);
  var key=d.gust+'/'+d.sustained;
  document.getElementById('windlim').textContent=d.wind_on?'Alarm at gusts '+d.gust+' or sustained '+d.sustained+' kt':'Wind alarm off';
