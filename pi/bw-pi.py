@@ -3,7 +3,7 @@
 
 Wind comes from the Ecowitt WS3900 (Customized server, Ecowitt protocol).
 Position, course, speed and heading come from the boat's NMEA 2000 network
-through a USB CAN adapter (Innomaker USB2CAN), which shows up as can0. The Pi
+through a USB CAN adapter (InnoMaker USB2CAN), which shows up as can0. The Pi
 only listens: it never sends anything onto the network.
   PGN 129025  position (the GPS puck)
   PGN 129026  course and speed over ground
