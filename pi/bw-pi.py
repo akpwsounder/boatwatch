@@ -10,6 +10,7 @@ through a USB CAN adapter (InnoMaker USB2CAN), which shows up as can0.
   PGN 127250  heading (the Simrad Precision-9), which turns the wind sensor's
               boat-relative direction into a true direction
   PGN 127258  magnetic variation (usually from the GPS)
+  PGN 127251  rate of turn, and PGN 127257 pitch and roll (the Precision-9)
   Sends (so the chartplotter can show them; turn off with "Send to plotter"):
   PGN 130306  apparent wind speed and angle off the bow, every second
   PGN 130311  outside air temperature, humidity and pressure, every 2 seconds
@@ -32,7 +33,7 @@ post. The Pi reads its Bluetooth "Instant Readout" broadcast, so no pairing and
 no wiring to the Pi. Needs: pip install victron-ble, plus BATTERY_MAC and
 BATTERY_KEY below (from VictronConnect: Product info > Instant readout details).
 """
-import glob, json, math, os, queue, socket, struct, subprocess, threading, time
+import collections, glob, json, math, os, queue, socket, struct, subprocess, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 from gpiozero import Button, DigitalOutputDevice
@@ -43,6 +44,12 @@ FIT_MARGIN_FT = 25.0       # Fit radius = current distance from anchor + this
 WIND_STALE_S = 120         # alarm if no weather data for this long (wind alarm on)
 GPS_STALE_S = 60           # alarm if no GPS fix for this long (anchor alarm on)
 HEADING_STALE_S = 10       # heading counts as lost after this long without a reading
+TRUE_WIND_WINDOW_S = 16    # boat motion is averaged over this long before each WS3900 report
+TURN_LIMIT_DEG = 25        # heading change in that window that marks true wind as approximate
+TURN_RATE_LIMIT = 6        # degrees per second of turn that marks it approximate
+ROLL_LIMIT_DEG = 20        # roll or pitch that marks it approximate
+STOPPED_KT = 0.5           # below this boat speed, true wind = measured wind (at anchor)
+LOG_DIR = os.path.expanduser("~/bw-pi/logs")   # one wind log file per day
 PORT = 8080
 RELAY_PIN = 17             # GPIO17, physical pin 11
 BUTTON_PIN = 27            # GPIO27, physical pin 13
@@ -56,7 +63,7 @@ MAG_VARIATION = 16.0       # degrees, east positive; used only if no device on t
 SOURCE_SWITCH_S = 5        # use another device's GPS or heading if the current one goes quiet this long
 N2K_ADDRESS = 200          # preferred network address; moves to a free one if another device has it
 SEND_STALE_S = 60          # stop sending wind or weather if the WS3900 hasn't reported for this long
-VERSION = "bw-pi.py 10"
+VERSION = "bw-pi.py 11"
 MESH_PORT = None           # Meshtastic radio's port; None = find the RAK radio automatically
 MESH_REPEAT_MIN = 5        # repeat shore alerts this often while an alarm is still sounding
 MESH_STATUS_MIN = 60       # "all OK" message to shore this often; 0 turns it off
@@ -76,7 +83,8 @@ settings = {"wind_on": True, "gust": 15.0, "sustained": 10.0,
 state = {"wind_kt": None, "gust_kt": None, "wind_dir": None, "wind_time": 0.0,
          "lat": None, "lon": None, "gps_time": 0.0, "distance_ft": None,
          "track": None, "speed_kt": None,
-         "raw_heading": None, "heading": None, "true_wind_dir": None, "compass_time": 0.0,
+         "raw_heading": None, "heading": None, "compass_time": 0.0,
+         "true_wind_kt": None, "true_gust_kt": None, "true_wind_dir": None, "true_wind_note": None,
          "variation": None, "variation_from": None, "variation_time": 0.0,
          "n2k_up": False, "n2k_time": 0.0, "n2k_sources": {},
          "air_c": None, "humidity": None, "pressure_hpa": None,
@@ -132,13 +140,106 @@ def compass_heading(raw_heading):
 
 def update_heading():
     if state["raw_heading"] is None or time.monotonic() - state["compass_time"] > HEADING_STALE_S:
-        state["heading"] = state["true_wind_dir"] = None
+        state["heading"] = None
         return
     state["heading"] = compass_heading(state["raw_heading"])
-    if state["wind_dir"] is not None:
-        state["true_wind_dir"] = (state["heading"] + state["wind_dir"]) % 360
+
+
+# ---- Dynamic true wind ----
+# Recent boat motion from NMEA 2000, kept for the last minute:
+# (time, speed kt, course) from the GPS, (time, heading) and (time, turn rate deg/s, roll, pitch)
+motion = {"sog": collections.deque(maxlen=2000), "hdg": collections.deque(maxlen=2000),
+          "turn": collections.deque(maxlen=2000), "attitude": collections.deque(maxlen=2000)}
+
+
+def circular_mean(angles):
+    x = sum(math.sin(math.radians(a)) for a in angles)
+    y = sum(math.cos(math.radians(a)) for a in angles)
+    return math.degrees(math.atan2(x, y)) % 360
+
+
+def angle_spread(angles, mean):
+    return max(abs((a - mean + 180) % 360 - 180) for a in angles) * 2
+
+
+def true_wind(app_kt, gust_kt, app_dir, heading, sog, cog):
+    """Measured (apparent) wind plus the boat's own motion = true wind over the ground.
+    app_dir is where the wind comes from, in degrees off the bow. Returns (speed, gust, from)."""
+    frm = math.radians(heading + app_dir)
+    ve, vn = sog * math.sin(math.radians(cog)), sog * math.cos(math.radians(cog))   # boat velocity
+
+    def one(speed):
+        e, n = -speed * math.sin(frm) + ve, -speed * math.cos(frm) + vn   # air moving, over the ground
+        return math.hypot(e, n), math.degrees(math.atan2(-e, -n)) % 360
+
+    speed, direction = one(app_kt)
+    gust = one(gust_kt)[0] if gust_kt is not None else None
+    return speed, gust, direction
+
+
+def update_true_wind(now):
+    """Work out true wind for the WS3900 report that just came in. Called with the lock held."""
+    s = state
+    s["true_wind_kt"] = s["true_gust_kt"] = s["true_wind_dir"] = s["true_wind_note"] = None
+    if s["wind_kt"] is None or s["wind_dir"] is None:
+        return
+    start = now - TRUE_WIND_WINDOW_S
+    hdgs = [h for t, h in motion["hdg"] if t >= start]
+    if not hdgs:
+        s["true_wind_note"] = "no heading"
+        return
+    heading = (circular_mean(hdgs) + settings["compass_offset"]) % 360
+    notes = []
+    # Boat velocity: vector average of GPS speed and course over the same window
+    vel = [(v, c) for t, v, c in motion["sog"] if t >= start and v is not None and c is not None]
+    if vel:
+        ve = sum(v * math.sin(math.radians(c)) for v, c in vel) / len(vel)
+        vn = sum(v * math.cos(math.radians(c)) for v, c in vel) / len(vel)
+        sog, cog = math.hypot(ve, vn), math.degrees(math.atan2(ve, vn)) % 360
+    elif now - s["gps_time"] < GPS_STALE_S:
+        sog, cog = 0.0, 0.0   # position but no course/speed message: treat as stopped
     else:
-        state["true_wind_dir"] = None
+        sog, cog = 0.0, 0.0
+        notes.append("no GPS speed")
+    if sog < STOPPED_KT:
+        sog = 0.0
+    else:
+        if angle_spread(hdgs, heading) > TURN_LIMIT_DEG or any(
+                abs(r) > TURN_RATE_LIMIT for t, r, _, _ in motion["turn"] if t >= start and r is not None):
+            notes.append("turning")
+    if any((r is not None and abs(r) > ROLL_LIMIT_DEG) or (p is not None and abs(p) > ROLL_LIMIT_DEG)
+           for t, _, r, p in motion["attitude"] if t >= start):
+        notes.append("rolling")
+    speed, gust, direction = true_wind(s["wind_kt"], s["gust_kt"], s["wind_dir"], heading, sog, cog)
+    s["true_wind_kt"], s["true_gust_kt"], s["true_wind_dir"] = speed, gust, direction
+    s["true_wind_note"] = ", ".join(notes) or None
+    s["true_wind_sog"], s["true_wind_cog"], s["true_wind_hdg"] = sog, cog, heading
+
+
+LOG_FIELDS = ["time", "wind_kt", "gust_kt", "wind_dir_bow", "heading", "sog_kt", "cog",
+              "true_wind_kt", "true_gust_kt", "true_wind_dir", "true_wind_note",
+              "lat", "lon", "air_c", "humidity", "pressure_hpa"]
+
+
+def log_report():
+    """Add this WS3900 report to today's wind log. Called with the lock held."""
+    s = state
+    row = [time.strftime("%Y-%m-%d %H:%M:%S"), s["wind_kt"], s["gust_kt"], s["wind_dir"],
+           s.get("true_wind_hdg"), s.get("true_wind_sog"), s.get("true_wind_cog"),
+           s["true_wind_kt"], s["true_gust_kt"], s["true_wind_dir"], s["true_wind_note"],
+           s["lat"], s["lon"], s["air_c"], s["humidity"], s["pressure_hpa"]]
+    cells = ["" if v is None else ("%.6f" % v if k in ("lat", "lon") else
+             "%.1f" % v if isinstance(v, float) else str(v)) for k, v in zip(LOG_FIELDS, row)]
+    path = os.path.join(LOG_DIR, "wind-%s.csv" % time.strftime("%Y-%m-%d"))
+    try:
+        os.makedirs(LOG_DIR, exist_ok=True)
+        new = not os.path.exists(path)
+        with open(path, "a") as f:
+            if new:
+                f.write(",".join(LOG_FIELDS) + "\n")
+            f.write(",".join(c.replace(",", ";") for c in cells) + "\n")
+    except OSError as e:
+        print("Can't write the wind log:", e)
 
 
 def battery_fresh(now):
@@ -467,6 +568,8 @@ class Handler(BaseHTTPRequestHandler):
                 baro = f.get("baromrelin", f.get("baromabsin"))
                 state["pressure_hpa"] = float(baro) * 33.8639 if baro else None
                 update_heading()
+                update_true_wind(state["wind_time"])
+                log_report()
             except (KeyError, ValueError):
                 pass
         self.reply(b"")
@@ -505,6 +608,7 @@ def var_words(variation, var_from):
 
 # ---- NMEA 2000 ----
 PGN_POSITION, PGN_COG_SOG, PGN_HEADING, PGN_VARIATION = 129025, 129026, 127250, 127258
+PGN_TURN_RATE, PGN_ATTITUDE = 127251, 127257
 RAD = 0.0001 * 180 / math.pi   # NMEA 2000 angles are in units of 0.0001 radian
 
 
@@ -555,6 +659,16 @@ def decode(pgn, data):
         return {"heading": hdg * RAD, "magnetic": (data[7] & 0x03) == 1,
                 "deviation": None if dev is None else dev * RAD,
                 "variation": None if var is None else var * RAD}
+    if pgn == PGN_TURN_RATE:
+        rate = struct.unpack_from("<i", data, 1)[0]
+        if rate >= 0x7FFFFFFD:
+            return None
+        return {"turn": math.degrees(rate * 3.125e-08)}   # degrees per second
+    if pgn == PGN_ATTITUDE:
+        pitch, roll = s16(data, 3), s16(data, 5)
+        if pitch is None and roll is None:
+            return None
+        return {"pitch": None if pitch is None else pitch * RAD, "roll": None if roll is None else roll * RAD}
     if pgn == PGN_VARIATION:
         var = s16(data, 4)
         return None if var is None else {"variation": var * RAD}
@@ -593,6 +707,11 @@ def handle(pgn, src, data):
         if cog is not None and r["cog_magnetic"]:
             cog = (cog + current_variation(now)) % 360
         state["track"], state["speed_kt"] = cog, r["sog_kt"]
+        motion["sog"].append((now, r["sog_kt"], cog))
+    elif pgn == PGN_TURN_RATE and state["n2k_sources"].get("heading", src) == src:
+        motion["turn"].append((now, r["turn"], None, None))
+    elif pgn == PGN_ATTITUDE and state["n2k_sources"].get("heading", src) == src:
+        motion["attitude"].append((now, None, r["roll"], r["pitch"]))
     elif pgn == PGN_VARIATION:
         state["variation"], state["variation_from"] = r["variation"], "device %d" % src
         state["variation_time"] = now
@@ -605,6 +724,7 @@ def handle(pgn, src, data):
             hdg += (r["deviation"] or 0) + current_variation(now)
         state["raw_heading"] = hdg % 360
         state["compass_time"] = now
+        motion["hdg"].append((now, state["raw_heading"]))
         update_heading()
 
 
@@ -614,7 +734,8 @@ PGN_PGN_LIST, PGN_HEARTBEAT, PGN_PRODUCT_INFO = 126464, 126993, 126996
 PGN_WIND, PGN_ENVIRONMENT, PGN_PRESSURE = 130306, 130311, 130314
 SENT_PGNS = [PGN_ISO_ACK, PGN_ADDRESS_CLAIM, PGN_PGN_LIST, PGN_HEARTBEAT, PGN_PRODUCT_INFO,
              PGN_WIND, PGN_ENVIRONMENT, PGN_PRESSURE]
-READ_PGNS = [PGN_ISO_REQUEST, PGN_ADDRESS_CLAIM, PGN_POSITION, PGN_COG_SOG, PGN_HEADING, PGN_VARIATION]
+READ_PGNS = [PGN_ISO_REQUEST, PGN_ADDRESS_CLAIM, PGN_POSITION, PGN_COG_SOG, PGN_HEADING, PGN_VARIATION,
+             PGN_TURN_RATE, PGN_ATTITUDE]
 can_sock = None      # the open CAN socket, shared with the sender
 claim_time = 0.0     # when the address was last claimed
 fast_seq = 0         # sequence number for multi-frame messages
@@ -985,7 +1106,10 @@ function load(){fetch('/json').then(r=>r.json()).then(d=>{
  document.getElementById('wind').textContent=f0(d.wind_kt);
  document.getElementById('gust').textContent=f0(d.gust_kt);
  document.getElementById('dir').textContent=f0(d.wind_dir);
- document.getElementById('truewind').textContent=d.true_wind_dir==null?'':'True wind from '+f0(d.true_wind_dir)+'\\u00b0';
+ document.getElementById('truewind').textContent=d.true_wind_kt==null?
+  (d.true_wind_note=='no heading'?'True wind: needs heading from NMEA 2000':''):
+  'True wind '+f0(d.true_wind_kt)+' kt, gusts '+f0(d.true_gust_kt)+' kt, from '+f0(d.true_wind_dir)+'\\u00b0'+
+  (d.true_wind_note?' (approximate: '+d.true_wind_note+')':'');
  document.getElementById('hdg').textContent=f0(d.heading);
  document.getElementById('n2ksend').textContent='Send to plotter: '+(d.n2k_send?'on':'off');
  document.getElementById('n2ksend').className=d.n2k_send?'on':'';
