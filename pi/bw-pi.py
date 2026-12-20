@@ -3,13 +3,22 @@
 
 Wind comes from the Ecowitt WS3900 (Customized server, Ecowitt protocol).
 Position, course, speed and heading come from the boat's NMEA 2000 network
-through a USB CAN adapter (InnoMaker USB2CAN), which shows up as can0. The Pi
-only listens: it never sends anything onto the network.
+through a USB CAN adapter (InnoMaker USB2CAN), which shows up as can0.
+  Reads:
   PGN 129025  position (the GPS puck)
   PGN 129026  course and speed over ground
   PGN 127250  heading (the Simrad Precision-9), which turns the wind sensor's
               boat-relative direction into a true direction
   PGN 127258  magnetic variation (usually from the GPS)
+  Sends (so the chartplotter can show them; turn off with "Send to plotter"):
+  PGN 130306  apparent wind speed and angle off the bow, every second
+  PGN 130311  outside air temperature, humidity and pressure, every 2 seconds
+  PGN 130314  barometric pressure (finer steps), every 2 seconds
+  It joins the network as a proper device: claims an address (PGN 60928),
+  answers the plotter's questions about what it is (PGN 126996, 126464) and
+  sends a heartbeat (PGN 126993). The WS3900 only reports every 16 seconds,
+  so the wind it sends only changes that often. Never use it for an
+  autopilot's wind steering mode.
 Dashboard for the phone and tablets: http://192.168.50.1:8080/
 
 Physical button: short press = silence, hold 3 s = set anchor here
@@ -45,6 +54,9 @@ GPS_COURSE_MIN_KT = 3.0    # boat speed needed to trim the heading from GPS cour
 CAN_PORT = "can0"          # the USB CAN adapter
 MAG_VARIATION = 16.0       # degrees, east positive; used only if no device on the network sends it
 SOURCE_SWITCH_S = 5        # use another device's GPS or heading if the current one goes quiet this long
+N2K_ADDRESS = 200          # preferred network address; moves to a free one if another device has it
+SEND_STALE_S = 60          # stop sending wind or weather if the WS3900 hasn't reported for this long
+VERSION = "bw-pi.py 10"
 MESH_PORT = None           # Meshtastic radio's port; None = find the RAK radio automatically
 MESH_REPEAT_MIN = 5        # repeat shore alerts this often while an alarm is still sounding
 MESH_STATUS_MIN = 60       # "all OK" message to shore this often; 0 turns it off
@@ -59,7 +71,7 @@ LOW_VOLTS_MIN = 3          # voltage must stay low this many minutes (ignores wi
 # Saved settings: survive reboots and power cuts
 settings = {"wind_on": True, "gust": 15.0, "sustained": 10.0,
             "anchor": None, "radius": DEFAULT_RADIUS_FT,
-            "compass_offset": 0.0}
+            "compass_offset": 0.0, "n2k_send": True}
 # Live readings: not saved
 state = {"wind_kt": None, "gust_kt": None, "wind_dir": None, "wind_time": 0.0,
          "lat": None, "lon": None, "gps_time": 0.0, "distance_ft": None,
@@ -67,6 +79,8 @@ state = {"wind_kt": None, "gust_kt": None, "wind_dir": None, "wind_time": 0.0,
          "raw_heading": None, "heading": None, "true_wind_dir": None, "compass_time": 0.0,
          "variation": None, "variation_from": None, "variation_time": 0.0,
          "n2k_up": False, "n2k_time": 0.0, "n2k_sources": {},
+         "air_c": None, "humidity": None, "pressure_hpa": None,
+         "n2k_addr": None, "n2k_sent_time": 0.0, "n2k_send_error": None,
          "volts": None, "batt_temp_c": None, "batt_time": 0.0, "batt_low_since": None,
          "alarms": [], "sounding": False}
 silenced = set()
@@ -195,6 +209,10 @@ def command(action, value):
         return "Anchor alarm off"
     if action.startswith("compass"):
         return compass_command(action, value)
+    if action == "n2k_send":
+        settings["n2k_send"] = not settings["n2k_send"]
+        save_settings()
+        return "Sending wind and weather to the plotter: %s" % ("on" if settings["n2k_send"] else "off")
     if not settings["anchor"] and action.startswith("radius"):
         return "Set the anchor first"
     if action == "radius_add":
@@ -364,6 +382,8 @@ def system_check():
         n2k_up, n2k_age, n2k_seen = state["n2k_up"], now - state["n2k_time"], state["n2k_time"] > 0
         sources = dict(state["n2k_sources"])
         variation, var_from = state["variation"], state["variation_from"]
+        addr, sent_age, send_err = state["n2k_addr"], now - state["n2k_sent_time"], state["n2k_send_error"]
+        sent_ever = state["n2k_sent_time"] > 0
         batt_age, batt_seen = now - state["batt_time"], state["batt_time"] > 0
     if not n2k_up:
         n2k_words = "adapter not found. Is the USB2CAN plugged in?"
@@ -390,6 +410,8 @@ def system_check():
         ["NMEA 2000", n2k_up and n2k_seen and n2k_age < 10, n2k_words],
         ["GPS", "gps" in sources and gps_age < GPS_STALE_S, gps_words],
         ["Heading", compass_age < HEADING_STALE_S, hdg_words],
+        ["Sending to plotter", (not settings["n2k_send"]) or (sent_ever and sent_age < 10 and not send_err),
+         send_words(addr, sent_ever, sent_age, send_err, n2k_seen)],
         ["Battery sensor", batt_seen and batt_age < BATTERY_STALE_S, batt_words],
         ["Shore radio", mesh is not None, "connected" if mesh is not None else "not connected (optional)"],
         ["Power", run(["vcgencmd", "get_throttled"]) == "throttled=0x0", run(["vcgencmd", "get_throttled"])],
@@ -440,6 +462,10 @@ class Handler(BaseHTTPRequestHandler):
                 state["gust_kt"] = float(f["windgustmph"]) * MPH_TO_KT
                 state["wind_dir"] = int(float(f.get("winddir", 0)))
                 state["wind_time"] = time.monotonic()
+                state["air_c"] = (float(f["tempf"]) - 32) * 5 / 9 if "tempf" in f else None
+                state["humidity"] = float(f["humidity"]) if "humidity" in f else None
+                baro = f.get("baromrelin", f.get("baromabsin"))
+                state["pressure_hpa"] = float(baro) * 33.8639 if baro else None
                 update_heading()
             except (KeyError, ValueError):
                 pass
@@ -455,6 +481,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, *args):  # keep the log quiet
         pass
+
+
+def send_words(addr, sent_ever, sent_age, send_err, n2k_seen=True):
+    if not settings["n2k_send"]:
+        return "off"
+    if send_err and not n2k_seen:
+        return "no network to send to"
+    if send_err:
+        return "can't send: %s. Is ListenOnly still in the can0 setup (step C4)?" % send_err
+    if addr is None:
+        return "waiting for the adapter"
+    if not sent_ever:
+        return "address %d, waiting for the WS3900" % addr
+    return "address %d, last sent %.0f s ago" % (addr, sent_age)
 
 
 def var_words(variation, var_from):
@@ -568,6 +608,183 @@ def handle(pgn, src, data):
         update_heading()
 
 
+# ---- Sending onto NMEA 2000 ----
+PGN_ISO_ACK, PGN_ISO_REQUEST, PGN_ADDRESS_CLAIM = 59392, 59904, 60928
+PGN_PGN_LIST, PGN_HEARTBEAT, PGN_PRODUCT_INFO = 126464, 126993, 126996
+PGN_WIND, PGN_ENVIRONMENT, PGN_PRESSURE = 130306, 130311, 130314
+SENT_PGNS = [PGN_ISO_ACK, PGN_ADDRESS_CLAIM, PGN_PGN_LIST, PGN_HEARTBEAT, PGN_PRODUCT_INFO,
+             PGN_WIND, PGN_ENVIRONMENT, PGN_PRESSURE]
+READ_PGNS = [PGN_ISO_REQUEST, PGN_ADDRESS_CLAIM, PGN_POSITION, PGN_COG_SOG, PGN_HEADING, PGN_VARIATION]
+can_sock = None      # the open CAN socket, shared with the sender
+claim_time = 0.0     # when the address was last claimed
+fast_seq = 0         # sequence number for multi-frame messages
+
+
+def unique_number():
+    """A number that stays the same on this Pi, for the device's NMEA 2000 name."""
+    try:
+        with open("/etc/machine-id") as f:
+            return int(f.read().strip()[:8], 16) & 0x1FFFFF
+    except (OSError, ValueError):
+        return 0x0B0A7
+
+
+def device_name():
+    """64-bit NMEA 2000 NAME: a weather device (class 85, function 130), marine, self-addressing."""
+    return (unique_number()            # bits 0-20  unique number
+            | 2046 << 21               # bits 21-31 manufacturer code (unregistered / open source)
+            | 0 << 32                  # bits 32-39 device instance
+            | 130 << 40                # bits 40-47 device function: atmospheric
+            | 85 << 49                 # bits 49-55 device class: external environment
+            | 0 << 56                  # bits 56-59 system instance
+            | 4 << 60                  # bits 60-62 industry group: marine
+            | 1 << 63)                 # bit 63     can pick its own address
+
+
+NAME = device_name()
+
+
+def make_id(pgn, src, priority=6, dest=255):
+    """29-bit CAN id for a message from src. dest is used only by addressed messages."""
+    pf = (pgn >> 8) & 0xFF
+    if pf < 240:
+        pgn = (pgn & 0x3FF00) | dest
+    return (priority << 26) | (pgn << 8) | src | 0x80000000   # top bit = extended id
+
+
+def raw_send(can_id, data):
+    """Put one frame on the network. Never raises: a full queue or a listen-only adapter is noted."""
+    sock = can_sock
+    if sock is None:
+        return False
+    try:
+        sock.send(struct.pack("=IB3x8s", can_id, len(data), bytes(data).ljust(8, b"\xff")),
+                  socket.MSG_DONTWAIT)   # never wait: a stuck network mustn't hold up the alarms
+        state["n2k_send_error"] = None
+        return True
+    except OSError as e:
+        state["n2k_send_error"] = e.strerror or str(e)
+        return False
+
+
+def send(pgn, data, priority=6, dest=255):
+    """Send a message from our address. Called with the lock held."""
+    if state["n2k_addr"] is None:
+        return False
+    return raw_send(make_id(pgn, state["n2k_addr"], priority, dest), data)
+
+
+def send_fast(pgn, data, priority=6, dest=255):
+    """Send a message longer than 8 bytes as an NMEA 2000 fast packet."""
+    global fast_seq
+    fast_seq = (fast_seq + 1) & 7
+    head = fast_seq << 5
+    frames = [bytes([head, len(data)]) + data[:6]]
+    rest, n = data[6:], 1
+    while rest:
+        frames.append(bytes([head | n]) + rest[:7])
+        rest, n = rest[7:], n + 1
+    for fr in frames:
+        send(pgn, fr, priority, dest)
+
+
+def claim_address():
+    """Announce our name and address. Called with the lock held."""
+    global claim_time
+    if state["n2k_addr"] is None:
+        state["n2k_addr"] = N2K_ADDRESS
+    raw_send(make_id(PGN_ADDRESS_CLAIM, state["n2k_addr"]), NAME.to_bytes(8, "little"))
+    claim_time = time.monotonic()
+
+
+def on_address_claim(src, data):
+    """Another device claimed an address. Lower name wins; the loser moves. Lock held."""
+    mine = state["n2k_addr"]
+    if mine is None or src != mine or len(data) < 8:
+        return
+    theirs = int.from_bytes(data[:8], "little")
+    if theirs == NAME:
+        return
+    if theirs < NAME:   # they win: move to the next address
+        state["n2k_addr"] = mine + 1 if mine < 251 else 128
+        print("NMEA 2000 address %d taken, moving to %d" % (mine, state["n2k_addr"]))
+    claim_address()
+
+
+def text32(s):
+    return s.encode("ascii", "replace")[:32].ljust(32, b" ")
+
+
+def product_info():
+    return (struct.pack("<HH", 2100, 2046) + text32("BoatWatch Pi") + text32(VERSION)
+            + text32("WS3900 wind, 16 s updates") + text32(str(unique_number())) + bytes([0, 0]))
+
+
+def pgn_list(code, pgns):
+    return bytes([code]) + b"".join(p.to_bytes(3, "little") for p in pgns)
+
+
+def on_request(src, dest, data):
+    """Answer the plotter's questions about us. Lock held."""
+    if state["n2k_addr"] is None or dest not in (255, state["n2k_addr"]) or len(data) < 3:
+        return
+    asked = int.from_bytes(data[:3], "little")
+    if asked == PGN_ADDRESS_CLAIM:
+        claim_address()
+    elif asked == PGN_PRODUCT_INFO:
+        send_fast(PGN_PRODUCT_INFO, product_info(), dest=src)
+    elif asked == PGN_PGN_LIST:
+        send_fast(PGN_PGN_LIST, pgn_list(0, SENT_PGNS), dest=src)
+        send_fast(PGN_PGN_LIST, pgn_list(1, READ_PGNS), dest=src)
+    elif dest != 255:   # asked us directly for something we don't send: say no
+        send(PGN_ISO_ACK, bytes([1, 0xFF, 0xFF, 0xFF, 0xFF]) + asked.to_bytes(3, "little"), dest=src)
+
+
+def wind_message(sid, wind_kt, wind_dir):
+    """PGN 130306: apparent wind, speed in 0.01 m/s, angle off the bow in 0.0001 rad."""
+    speed = round(wind_kt / 1.943844 * 100)
+    angle = round(math.radians(wind_dir % 360) * 10000)
+    return struct.pack("<BHHBH", sid, min(speed, 0xFFFC), min(angle, 62831), 0xF8 | 2, 0xFFFF)
+
+
+def environment_message(sid, air_c, humidity, pressure_hpa):
+    """PGN 130311: outside temperature (0.01 K), humidity (0.004 %), pressure (1 hPa)."""
+    temp = 0xFFFF if air_c is None else round((air_c + 273.15) * 100)
+    hum = 0x7FFF if humidity is None else round(humidity / 0.004)
+    pres = 0xFFFF if pressure_hpa is None else round(pressure_hpa)
+    return struct.pack("<BBHhH", sid, 1 | (1 << 6), temp, hum, pres)
+
+
+def pressure_message(sid, pressure_hpa):
+    """PGN 130314: atmospheric pressure in 0.1 Pa."""
+    return struct.pack("<BBBiB", sid, 0, 0, round(pressure_hpa * 1000), 0xFF)
+
+
+def n2k_send_loop():
+    """Send wind every second and weather every 2 seconds while the adapter is up."""
+    sid, tick, beat = 0, 0, 0
+    while True:
+        time.sleep(1)
+        with lock:
+            now = time.monotonic()
+            if can_sock is None or state["n2k_addr"] is None or now - claim_time < 0.25:
+                continue
+            tick += 1
+            if tick % 60 == 1:   # heartbeat every minute
+                send(PGN_HEARTBEAT, struct.pack("<HBB", 60000, beat, 0xC0) + b"\xff" * 4, priority=7)
+                beat = (beat + 1) % 253
+            if not settings["n2k_send"] or now - state["wind_time"] > SEND_STALE_S or state["wind_kt"] is None:
+                continue
+            sid = (sid + 1) % 253
+            if send(PGN_WIND, wind_message(sid, state["wind_kt"], state["wind_dir"] or 0), priority=2):
+                state["n2k_sent_time"] = now
+            if tick % 2 == 0 and (state["air_c"] is not None or state["pressure_hpa"] is not None):
+                send(PGN_ENVIRONMENT, environment_message(sid, state["air_c"], state["humidity"],
+                                                         state["pressure_hpa"]), priority=5)
+                if state["pressure_hpa"] is not None:
+                    send(PGN_PRESSURE, pressure_message(sid, state["pressure_hpa"]), priority=5)
+
+
 def n2k_loop():
     """Listen to the NMEA 2000 network on can0. Keeps retrying if the adapter is missing."""
     frame = struct.Struct("=IB3x8s")   # Linux SocketCAN frame: id, length, data
@@ -577,8 +794,11 @@ def n2k_loop():
             sock = socket.socket(socket.PF_CAN, socket.SOCK_RAW, socket.CAN_RAW)
             sock.bind((CAN_PORT,))
             sock.settimeout(5)
+            global can_sock
             with lock:
                 state["n2k_up"] = True
+                can_sock = sock
+                claim_address()
             print("NMEA 2000 adapter connected on", CAN_PORT)
             warned = False
             while True:
@@ -590,12 +810,19 @@ def n2k_loop():
                 if not can_id & 0x80000000:   # NMEA 2000 uses extended (29-bit) ids only
                     continue
                 pgn, src = frame_pgn(can_id)
+                dest = (can_id >> 8) & 0xFF
                 with lock:
                     state["n2k_time"] = time.monotonic()
-                    handle(pgn, src, data[:length])
+                    if pgn == PGN_ADDRESS_CLAIM:
+                        on_address_claim(src, data[:length])
+                    elif pgn == PGN_ISO_REQUEST:
+                        on_request(src, dest, data[:length])
+                    else:
+                        handle(pgn, src, data[:length])
         except OSError as e:
             with lock:
                 state["n2k_up"] = False
+                can_sock = None
             if not warned:
                 print("NMEA 2000 adapter not available, retrying every 10 s:", e)
                 warned = True
@@ -622,6 +849,7 @@ def main():
     button.when_pressed = pressed
     button.when_held = held
     threading.Thread(target=n2k_loop, daemon=True).start()
+    threading.Thread(target=n2k_send_loop, daemon=True).start()
     threading.Thread(target=mesh_loop, daemon=True).start()
     threading.Thread(target=battery_loop, daemon=True).start()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
@@ -725,6 +953,7 @@ table{width:100%;border-collapse:collapse}td{padding:6px;border-bottom:1px solid
  <button onclick="check()">System check</button>
 </div><div class="row" style="margin-top:8px">
  <button onclick="cmd('mesh_test')">Test shore radio</button>
+ <button id="n2ksend" onclick="cmd('n2k_send')">Send to plotter</button>
 </div>
 <table id="check"></table>
 <script>
@@ -758,6 +987,8 @@ function load(){fetch('/json').then(r=>r.json()).then(d=>{
  document.getElementById('dir').textContent=f0(d.wind_dir);
  document.getElementById('truewind').textContent=d.true_wind_dir==null?'':'True wind from '+f0(d.true_wind_dir)+'\\u00b0';
  document.getElementById('hdg').textContent=f0(d.heading);
+ document.getElementById('n2ksend').textContent='Send to plotter: '+(d.n2k_send?'on':'off');
+ document.getElementById('n2ksend').className=d.n2k_send?'on':'';
  document.getElementById('acc').textContent=d.heading==null?'(no heading on NMEA 2000)':
   'from NMEA 2000'+(d.compass_offset?', trim '+(d.compass_offset>0?'+':'')+Math.round(d.compass_offset)+'\\u00b0':'');
  battery(d);
