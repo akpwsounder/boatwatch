@@ -3,7 +3,7 @@
 
 Wind comes from the Ecowitt WS3900 (Customized server, Ecowitt protocol).
 Position, course, speed and heading come from the boat's NMEA 2000 network
-through a USB CAN adapter (InnoMaker USB2CAN), which shows up as can0.
+through a Waveshare 2-CH CAN HAT+ (its CAN_0 channel), which shows up as can0.
   Reads:
   PGN 129025  position (the GPS puck)
   PGN 129026  course and speed over ground
@@ -51,19 +51,19 @@ ROLL_LIMIT_DEG = 20        # roll or pitch that marks it approximate
 STOPPED_KT = 0.5           # below this boat speed, true wind = measured wind (at anchor)
 LOG_DIR = os.path.expanduser("~/bw-pi/logs")   # one wind log file per day
 PORT = 8080
-RELAY_PIN = 17             # GPIO17, physical pin 11
+RELAY_PIN = 26             # GPIO26, physical pin 37 (GPIO17 belongs to the CAN HAT)
 BUTTON_PIN = 27            # GPIO27, physical pin 13
 SETTINGS_FILE = os.path.expanduser("~/bw-pi/settings.json")
 
 MPH_TO_KT = 0.868976
 FT_PER_DEG = 364812.0      # feet per degree of latitude
 GPS_COURSE_MIN_KT = 3.0    # boat speed needed to trim the heading from GPS course
-CAN_PORT = "can0"          # the USB CAN adapter
+CAN_PORT = "can0"          # the CAN HAT's CAN_0 channel
 MAG_VARIATION = 16.0       # degrees, east positive; used only if no device on the network sends it
 SOURCE_SWITCH_S = 5        # use another device's GPS or heading if the current one goes quiet this long
 N2K_ADDRESS = 200          # preferred network address; moves to a free one if another device has it
 SEND_STALE_S = 60          # stop sending wind or weather if the WS3900 hasn't reported for this long
-VERSION = "bw-pi.py 11"
+VERSION = "bw-pi.py 12"
 MESH_PORT = None           # Meshtastic radio's port; None = find the RAK radio automatically
 MESH_REPEAT_MIN = 5        # repeat shore alerts this often while an alarm is still sounding
 MESH_STATUS_MIN = 60       # "all OK" message to shore this often; 0 turns it off
@@ -487,7 +487,7 @@ def system_check():
         sent_ever = state["n2k_sent_time"] > 0
         batt_age, batt_seen = now - state["batt_time"], state["batt_time"] > 0
     if not n2k_up:
-        n2k_words = "adapter not found. Is the USB2CAN plugged in?"
+        n2k_words = "CAN HAT not found. Check the config.txt lines (build guide step C4)"
     elif not n2k_seen:
         n2k_words = "adapter OK, no data. Network powered? CAN-H and CAN-L the right way round?"
     else:
