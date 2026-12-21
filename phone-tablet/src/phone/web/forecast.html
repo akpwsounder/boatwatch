@@ -17,6 +17,9 @@
 .town{fill:var(--mute)}.townl{fill:var(--mute);font-size:11px}
 .pin circle{fill:var(--gust);stroke:#0b1118}.pin.sel circle{fill:var(--hov)}
 .pin text{fill:#fff;font-weight:700;text-anchor:middle;dominant-baseline:central}
+.badge{position:absolute;left:8px;bottom:8px;z-index:5;padding:4px 10px;border-radius:12px;font-size:13px;font-weight:600;background:#7a4a12;color:#fff;pointer-events:none}.badge.ok{background:#1f6f43}.badge.part{background:#4a5a2a}
+.stn path{fill:#0b1118;stroke:#c8a2ff}.stn.use path{fill:#a06bff;stroke:#fff}.stn.none path{stroke:#7a8797}.stn text{fill:#d9c4ff;paint-order:stroke;stroke:#0b1118;stroke-linejoin:round}.stn.none text{fill:var(--mute)}
+#stInfo{background:#0f1620;border-left:4px solid #a06bff;border-radius:8px;padding:10px 12px;margin:8px 0;font-size:14px}#stInfo .row{margin:8px 0 0}.key{display:inline-block;width:10px;height:10px;transform:rotate(45deg);border:1.5px solid #c8a2ff;margin:0 5px 0 3px}.key.use{background:#a06bff;border-color:#fff}
 .has-sat .land{fill-opacity:0;stroke:#fff;stroke-opacity:.35}.has-sat.deep .land{stroke-opacity:0}.has-sat .townl{fill:#fff;paint-order:stroke;stroke:#0b1118;stroke-width:.25em}
 .st{display:flex;gap:8px;align-items:center;padding:6px 2px;border-top:1px solid var(--grid)}.st label{flex:1;font-size:14px}.st input[type=checkbox]{width:22px!important;min-height:22px!important;height:22px}
 .days{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}.days div{background:#0f1620;border-radius:8px;padding:8px 10px}.days span{color:var(--mute);font-size:12px;display:block}.days b{font-size:15px}
@@ -62,8 +65,10 @@ select.msel{font-size:16px;padding:8px 10px;border-radius:8px;background:var(--b
 <section class="card mapc ctl">
  <h1 class="gh">Points</h1>
  <div class="row" style="align-items:center"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">−</button><button id="zSat">Satellite</button><button id="zSound">Whole sound</button><button id="zGulf">Gulf</button><button id="bBoat">Add boat position</button></div>
- <div class="mapbox" id="mapbox"><div class="sat" id="fsat"></div><svg id="map"></svg></div>
+ <div class="mapbox" id="mapbox"><div class="sat" id="fsat"></div><svg id="map"></svg><div class="badge" id="satBadge" hidden></div></div>
  <div class="hint">Tap the water to add a point. Drag to move the map, pinch or + to zoom. Up to 12 points. <span id="satHint"></span> Save imagery for offline use on the <a href="/map" style="color:#7cc4ff">Map</a> tab.</div>
+ <div class="hint"><span class="key use"></span>station used for the model pick &nbsp; <span class="key"></span>not used. Tap one for details.</div>
+ <div id="stInfo" hidden></div>
  <div class="plist" id="plist"></div>
  <div class="ctlmsg" aria-live="polite"></div>
 </section>

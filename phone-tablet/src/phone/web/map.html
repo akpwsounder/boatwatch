@@ -17,6 +17,7 @@
 .town{fill:var(--mute)}.townl{fill:var(--mute);font-size:11px}
 .pin circle{fill:var(--gust);stroke:#0b1118}.pin.sel circle{fill:var(--hov)}
 .pin text{fill:#fff;font-weight:700;text-anchor:middle;dominant-baseline:central}
+.badge{position:absolute;left:8px;bottom:8px;z-index:5;padding:4px 10px;border-radius:12px;font-size:13px;font-weight:600;background:#7a4a12;color:#fff;pointer-events:none}.badge.ok{background:#1f6f43}.badge.part{background:#4a5a2a}
 .has-sat .land{fill-opacity:0;stroke:#fff;stroke-opacity:.35}.has-sat.deep .land{stroke-opacity:0}.has-sat .townl{fill:#fff;paint-order:stroke;stroke:#0b1118;stroke-width:.25em}
 .st{display:flex;gap:8px;align-items:center;padding:6px 2px;border-top:1px solid var(--grid)}.st label{flex:1;font-size:14px}.st input[type=checkbox]{width:22px!important;min-height:22px!important;height:22px}
 .days{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}.days div{background:#0f1620;border-radius:8px;padding:8px 10px}.days span{color:var(--mute);font-size:12px;display:block}.days b{font-size:15px}
@@ -47,9 +48,9 @@ select.msel{font-size:16px;padding:8px 10px;border-radius:8px;background:var(--b
 <script>document.addEventListener('click', e => { const m = document.querySelector('.tabs .menu'); if (!m.contains(e.target)) m.open = false; });</script>
 <div class="fc">
 <section class="card mapc ctl">
- <div class="row" style="align-items:center;margin-top:0"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">−</button><button id="zSat">Satellite</button><button id="zSound">All</button><button id="bBoat">Boat</button></div>
- <div class="mapbox tall" id="mapbox"><div class="sat" id="fsat"></div><svg id="map"></svg></div>
- <div class="hint">Green squares are saved. Tap one to go to it. <span id="satHint"></span></div>
+ <div class="row" style="align-items:center;margin-top:0"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">−</button><button id="zSat">Satellite</button><button id="bSaved">Saved only</button><button id="zSound">All</button><button id="bBoat">Boat</button></div>
+ <div class="mapbox tall" id="mapbox"><div class="sat" id="fsat"></div><svg id="map"></svg><div class="badge" id="satBadge" hidden></div></div>
+ <div class="hint">Green squares are saved on the boat device. Tap one to go to it. <b>Saved only</b> shows what you will have with no service. <span id="satHint"></span></div>
 </section>
 
 <section class="card im ctl" id="imCard" hidden>

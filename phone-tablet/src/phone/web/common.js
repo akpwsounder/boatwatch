@@ -3,7 +3,7 @@
 // (more to draw), then calls mapInput().
 'use strict';
 const $ = id => document.getElementById(id);
-const PAGE = { view: 'bwFcView' };   // view: where this page remembers its map position
+const PAGE = { view: 'bwFcView', satKey: 'bwFcSat2', sat: false };   // where this page remembers its map position and whether satellite is on (sat: to start with)
 const TOWNS = [['Whittier', 60.773, -148.683], ['Valdez', 61.131, -146.348], ['Cordova', 60.543, -145.757],
   ['Seward', 60.104, -149.442], ['Chenega', 60.066, -148.012], ['Tatitlek', 60.865, -146.678]];
 
@@ -69,8 +69,7 @@ const proj = (lat, lon) => [(lon - MAP.W) * KX * 60, (MAP.N - lat) * 60];
 const unproj = (x, y) => [MAP.N - y / 60, x / (KX * 60) + MAP.W];
 const VIEWS = { sound: [59.72, 61.25, -148.95, -145.45], gulf: [MAP.S, MAP.N, MAP.W, MAP.E] };
 let VB = null;   // [x, y, w, h] in nautical miles
-let FSAT = true;
-try { FSAT = localStorage.getItem('bwFcSat') !== '0'; } catch (e) {}
+let FSAT = false, SAVED_ONLY = false;
 
 function fitView(name) {
   const [s, n, w, e] = VIEWS[name];
@@ -125,9 +124,19 @@ function drawMap() {
   const on = FSAT && VB[2] < 25, W = box.width;
   $('mapbox').classList.toggle('deep', on && VB[2] < 5);   // the drawn shoreline is too coarse this close
   const [n, w] = unproj(VB[0], VB[1]), [s, e] = unproj(VB[0] + VB[2], VB[1] + VB[3]);
-  BWImagery.draw($('fsat'), on ? { s, w, n, e, wide: W, X: lo => (proj(0, lo)[0] - VB[0]) / px, Y: la => (proj(la, 0)[1] - VB[1]) / px } : null, true);
+  BWImagery.draw($('fsat'), on ? { s, w, n, e, wide: W, X: lo => (proj(0, lo)[0] - VB[0]) / px, Y: la => (proj(la, 0)[1] - VB[1]) / px } : null, !SAVED_ONLY);
+  satLabel(on, s, w, n, e);
   $('zSat').classList.toggle('on', FSAT);
   $('satHint').textContent = !FSAT ? '' : on ? IMG.credit + '. Not for navigation.' : 'Zoom in to see satellite imagery.';
+}
+// Says whether the imagery in view is saved on the device or only streaming while there's service
+function satLabel(on, s, w, n, e) {
+  const b = $('satBadge'); b.hidden = !on; if (!on) return;
+  const near = IMG.areas.filter(a => a.complete && s < a.bounds[2] && n > a.bounds[0] && w < a.bounds[3] && e > a.bounds[1]);
+  const all = near.some(a => s >= a.bounds[0] && n <= a.bounds[2] && w >= a.bounds[1] && e <= a.bounds[3]);
+  b.className = 'badge' + (all ? ' ok' : near.length ? ' part' : '');
+  b.textContent = all ? 'Saved: works with no service' : SAVED_ONLY ? (near.length ? 'Showing saved areas only' : 'Nothing saved here')
+    : near.length ? 'Green square is saved, the rest is live' : 'Live, not saved: needs service';
 }
 function toMap(ev) {
   const r = $('mapbox').getBoundingClientRect();
@@ -136,7 +145,9 @@ function toMap(ev) {
 function mapInput() {
   try { const v = JSON.parse(localStorage.getItem(PAGE.view)); if (Array.isArray(v) && v.length === 4) VB = v; } catch (e) {}
   $('zIn').onclick = () => zoom(0.6); $('zOut').onclick = () => zoom(1.6); $('zSound').onclick = () => fitView('sound');
-  $('zSat').onclick = () => { FSAT = !FSAT; try { localStorage.setItem('bwFcSat', FSAT ? '1' : '0'); } catch (e) {} drawMap(); };
+  FSAT = PAGE.sat;
+  try { const v = localStorage.getItem(PAGE.satKey); if (v) FSAT = v === '1'; } catch (e) {}
+  $('zSat').onclick = () => { FSAT = !FSAT; try { localStorage.setItem(PAGE.satKey, FSAT ? '1' : '0'); } catch (e) {} drawMap(); };
   const box = $('mapbox'), ptrs = new Map();
   let start = null, moved = false, pinch = null;
   box.addEventListener('pointerdown', ev => {

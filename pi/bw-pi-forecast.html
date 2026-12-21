@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- BoatWatch Pi, built by build/build.py from phone-tablet/src/phone/web/forecast.html, version 2026-12-21d --><html lang="en"><head><meta charset="utf-8">
+<!-- BoatWatch Pi, built by build/build.py from phone-tablet/src/phone/web/forecast.html, version 2026-12-21e --><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BoatWatch forecasts</title>
 <style>
@@ -99,6 +99,9 @@ body.setup main>section:not(.g-tools),body.setup .toprow,body:not(.setup) .g-too
 .town{fill:var(--mute)}.townl{fill:var(--mute);font-size:11px}
 .pin circle{fill:var(--gust);stroke:#0b1118}.pin.sel circle{fill:var(--hov)}
 .pin text{fill:#fff;font-weight:700;text-anchor:middle;dominant-baseline:central}
+.badge{position:absolute;left:8px;bottom:8px;z-index:5;padding:4px 10px;border-radius:12px;font-size:13px;font-weight:600;background:#7a4a12;color:#fff;pointer-events:none}.badge.ok{background:#1f6f43}.badge.part{background:#4a5a2a}
+.stn path{fill:#0b1118;stroke:#c8a2ff}.stn.use path{fill:#a06bff;stroke:#fff}.stn.none path{stroke:#7a8797}.stn text{fill:#d9c4ff;paint-order:stroke;stroke:#0b1118;stroke-linejoin:round}.stn.none text{fill:var(--mute)}
+#stInfo{background:#0f1620;border-left:4px solid #a06bff;border-radius:8px;padding:10px 12px;margin:8px 0;font-size:14px}#stInfo .row{margin:8px 0 0}.key{display:inline-block;width:10px;height:10px;transform:rotate(45deg);border:1.5px solid #c8a2ff;margin:0 5px 0 3px}.key.use{background:#a06bff;border-color:#fff}
 .has-sat .land{fill-opacity:0;stroke:#fff;stroke-opacity:.35}.has-sat.deep .land{stroke-opacity:0}.has-sat .townl{fill:#fff;paint-order:stroke;stroke:#0b1118;stroke-width:.25em}
 .st{display:flex;gap:8px;align-items:center;padding:6px 2px;border-top:1px solid var(--grid)}.st label{flex:1;font-size:14px}.st input[type=checkbox]{width:22px!important;min-height:22px!important;height:22px}
 .days{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}.days div{background:#0f1620;border-radius:8px;padding:8px 10px}.days span{color:var(--mute);font-size:12px;display:block}.days b{font-size:15px}
@@ -144,8 +147,10 @@ select.msel{font-size:16px;padding:8px 10px;border-radius:8px;background:var(--b
 <section class="card mapc ctl">
  <h1 class="gh">Points</h1>
  <div class="row" style="align-items:center"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">−</button><button id="zSat">Satellite</button><button id="zSound">Whole sound</button><button id="zGulf">Gulf</button><button id="bBoat">Add boat position</button></div>
- <div class="mapbox" id="mapbox"><div class="sat" id="fsat"></div><svg id="map"></svg></div>
+ <div class="mapbox" id="mapbox"><div class="sat" id="fsat"></div><svg id="map"></svg><div class="badge" id="satBadge" hidden></div></div>
  <div class="hint">Tap the water to add a point. Drag to move the map, pinch or + to zoom. Up to 12 points. <span id="satHint"></span> Save imagery for offline use on the <a href="/map" style="color:#7cc4ff">Map</a> tab.</div>
+ <div class="hint"><span class="key use"></span>station used for the model pick &nbsp; <span class="key"></span>not used. Tap one for details.</div>
+ <div id="stInfo" hidden></div>
  <div class="plist" id="plist"></div>
  <div class="ctlmsg" aria-live="polite"></div>
 </section>
@@ -217,11 +222,12 @@ window.BWImagery = (function () {
       const near = info.areas.filter(a => view.s < a.bounds[2] && view.n > a.bounds[0] && view.w < a.bounds[3] && view.e > a.bounds[1]);
       const top = Math.max(0, ...near.map(a => a.maxz || info.zooms[1]));   // finest level saved around here
       // coarser sets underneath fill in while the sharp one loads, or where it's missing
-      for (const q of new Set([z - 2, Math.min(z, top || z), z])) {
-        if (q < (live ? 8 : info.zooms[0])) continue;
-        const x0 = Math.floor(colOf(view.w, q)), x1 = Math.floor(colOf(view.e, q));
-        const y0 = Math.floor(rowOf(view.n, q)), y1 = Math.floor(rowOf(view.s, q));
-        if ((x1 - x0 + 1) * (y1 - y0 + 1) > 150) continue;
+      const levels = [...new Set([z - 2, Math.min(z, top || z), z])].filter(q => q >= (live ? 8 : info.zooms[0])).map(q => [q, live]);
+      if (live && z < info.zooms[0]) levels.push([info.zooms[0], false]);   // zoomed out: saved areas still show with no service
+      for (const [q, live] of levels) for (const v of live ? [view] : near.map(a => ({ s: Math.max(view.s, a.bounds[0]), w: Math.max(view.w, a.bounds[1]), n: Math.min(view.n, a.bounds[2]), e: Math.min(view.e, a.bounds[3]) }))) {
+        const x0 = Math.floor(colOf(v.w, q)), x1 = Math.floor(colOf(v.e, q));
+        const y0 = Math.floor(rowOf(v.n, q)), y1 = Math.floor(rowOf(v.s, q));
+        if ((x1 - x0 + 1) * (y1 - y0 + 1) > 150 || want.size > 400) continue;
         for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
           const w = lonOf(x, q), e = lonOf(x + 1, q), n = latOf(y, q), s = latOf(y + 1, q);
           const saved = q >= info.zooms[0] && near.some(a => q <= (a.maxz || info.zooms[1]) && (a.complete || !live)
@@ -236,7 +242,7 @@ window.BWImagery = (function () {
             im.src = saved ? '/img/t/' + key : info.source.replace('{z}', q).replace('{y}', y).replace('{x}', x);
             have.set(key, im); layer.appendChild(im);
           }
-          im.style.zIndex = q === z ? 3 : q === z - 2 ? 1 : 2;
+          im.style.zIndex = q >= z ? 3 : q === z - 2 ? 1 : 2;
           const l = view.X(w), t = view.Y(n);
           im.style.left = l + 'px'; im.style.top = t + 'px';
           im.style.width = (view.X(e) - l + 0.6) + 'px'; im.style.height = (view.Y(s) - t + 0.6) + 'px';   // overlap hides seams
@@ -256,7 +262,7 @@ window.BWImagery = (function () {
 // (more to draw), then calls mapInput().
 'use strict';
 const $ = id => document.getElementById(id);
-const PAGE = { view: 'bwFcView' };   // view: where this page remembers its map position
+const PAGE = { view: 'bwFcView', satKey: 'bwFcSat2', sat: false };   // where this page remembers its map position and whether satellite is on (sat: to start with)
 const TOWNS = [['Whittier', 60.773, -148.683], ['Valdez', 61.131, -146.348], ['Cordova', 60.543, -145.757],
   ['Seward', 60.104, -149.442], ['Chenega', 60.066, -148.012], ['Tatitlek', 60.865, -146.678]];
 
@@ -322,8 +328,7 @@ const proj = (lat, lon) => [(lon - MAP.W) * KX * 60, (MAP.N - lat) * 60];
 const unproj = (x, y) => [MAP.N - y / 60, x / (KX * 60) + MAP.W];
 const VIEWS = { sound: [59.72, 61.25, -148.95, -145.45], gulf: [MAP.S, MAP.N, MAP.W, MAP.E] };
 let VB = null;   // [x, y, w, h] in nautical miles
-let FSAT = true;
-try { FSAT = localStorage.getItem('bwFcSat') !== '0'; } catch (e) {}
+let FSAT = false, SAVED_ONLY = false;
 
 function fitView(name) {
   const [s, n, w, e] = VIEWS[name];
@@ -378,9 +383,19 @@ function drawMap() {
   const on = FSAT && VB[2] < 25, W = box.width;
   $('mapbox').classList.toggle('deep', on && VB[2] < 5);   // the drawn shoreline is too coarse this close
   const [n, w] = unproj(VB[0], VB[1]), [s, e] = unproj(VB[0] + VB[2], VB[1] + VB[3]);
-  BWImagery.draw($('fsat'), on ? { s, w, n, e, wide: W, X: lo => (proj(0, lo)[0] - VB[0]) / px, Y: la => (proj(la, 0)[1] - VB[1]) / px } : null, true);
+  BWImagery.draw($('fsat'), on ? { s, w, n, e, wide: W, X: lo => (proj(0, lo)[0] - VB[0]) / px, Y: la => (proj(la, 0)[1] - VB[1]) / px } : null, !SAVED_ONLY);
+  satLabel(on, s, w, n, e);
   $('zSat').classList.toggle('on', FSAT);
   $('satHint').textContent = !FSAT ? '' : on ? IMG.credit + '. Not for navigation.' : 'Zoom in to see satellite imagery.';
+}
+// Says whether the imagery in view is saved on the device or only streaming while there's service
+function satLabel(on, s, w, n, e) {
+  const b = $('satBadge'); b.hidden = !on; if (!on) return;
+  const near = IMG.areas.filter(a => a.complete && s < a.bounds[2] && n > a.bounds[0] && w < a.bounds[3] && e > a.bounds[1]);
+  const all = near.some(a => s >= a.bounds[0] && n <= a.bounds[2] && w >= a.bounds[1] && e <= a.bounds[3]);
+  b.className = 'badge' + (all ? ' ok' : near.length ? ' part' : '');
+  b.textContent = all ? 'Saved: works with no service' : SAVED_ONLY ? (near.length ? 'Showing saved areas only' : 'Nothing saved here')
+    : near.length ? 'Green square is saved, the rest is live' : 'Live, not saved: needs service';
 }
 function toMap(ev) {
   const r = $('mapbox').getBoundingClientRect();
@@ -389,7 +404,9 @@ function toMap(ev) {
 function mapInput() {
   try { const v = JSON.parse(localStorage.getItem(PAGE.view)); if (Array.isArray(v) && v.length === 4) VB = v; } catch (e) {}
   $('zIn').onclick = () => zoom(0.6); $('zOut').onclick = () => zoom(1.6); $('zSound').onclick = () => fitView('sound');
-  $('zSat').onclick = () => { FSAT = !FSAT; try { localStorage.setItem('bwFcSat', FSAT ? '1' : '0'); } catch (e) {} drawMap(); };
+  FSAT = PAGE.sat;
+  try { const v = localStorage.getItem(PAGE.satKey); if (v) FSAT = v === '1'; } catch (e) {}
+  $('zSat').onclick = () => { FSAT = !FSAT; try { localStorage.setItem(PAGE.satKey, FSAT ? '1' : '0'); } catch (e) {} drawMap(); };
   const box = $('mapbox'), ptrs = new Map();
   let start = null, moved = false, pinch = null;
   box.addEventListener('pointerdown', ev => {
@@ -818,7 +835,38 @@ function nearStation(p) {
 }
 
 // ---------------------------------------------------------------- the map (drawn by common.js)
-PAGE.tap = (lat, lon, hit) => hit ? select(hit.id) : addPoint(lat, lon);
+PAGE.tap = (lat, lon, hit) => {
+  if (hit) { select(hit.id); return; }
+  const [x, y] = proj(lat, lon), px = VB[2] / $('mapbox').getBoundingClientRect().width;
+  const st = allStations().map(s => { const [a, b] = proj(s.lat, s.lon); return [Math.hypot(a - x, b - y), s]; }).sort((a, b) => a[0] - b[0])[0];
+  if (st && st[0] < px * 20) { showStation(st[1].id); return; }
+  addPoint(lat, lon);
+};
+// The buoys and weather stations, plus the boat's own readings when it has enough
+let STSEL = null;
+const allStations = () => STATIONS.concat(((B.score && B.score.stations) || []).filter(s => s.id === 'boat'));
+const stationData = id => ((B.score && B.score.stations) || []).find(s => s.id === id);
+const stationMiss = id => ((B.score && B.score.miss) || []).find(s => s.id === id);
+PAGE.extra = px => allStations().map(s => {
+  const [x, y] = proj(s.lat, s.lon), r = px * (s.id === STSEL ? 11 : 8), use = !B.st_off.includes(s.id), none = !!stationMiss(s.id);
+  return '<g class="stn' + (none ? ' none' : use ? ' use' : '') + '"><path d="M' + x + ' ' + (y - r) + 'L' + (x + r) + ' ' + y + 'L' + x + ' ' + (y + r) + 'L' + (x - r) + ' ' + y + 'Z" stroke-width="' + (px * 2) + '"/>'
+    + (VB[2] < 160 ? '<text x="' + x + '" y="' + (y + px * 21) + '" text-anchor="middle" style="font-size:' + (px * 11) + 'px;stroke-width:' + (px * 3) + 'px">' + esc(s.name.split(',')[0]) + '</text>' : '') + '</g>';
+}).join('');
+const nmApart = (a, b) => Math.hypot((a.lat - b.lat) * 60, (a.lon - b.lon) * 60 * Math.cos(a.lat * Math.PI / 180));
+function stationWords(id) {
+  const d = stationData(id), m = stationMiss(id), s = allStations().find(x => x.id === id), p = B.points.find(x => x.id === SEL), x = d && summary(id);
+  return (p ? Math.round(nmApart(s, p)) + ' nm from ' + p.name + '. ' : '')
+    + (d ? d.n + ' hours this week, average ' + Math.round(d.avg) + ' kt, top ' + d.max + ' kt.' + (x.best ? ' Closest model here: ' + MNAME[x.best] + ', off by ' + x.err + ' kt.' : '')
+      : m ? 'Not used: ' + m.why + '.' : 'Readings come with the next download.');
+}
+function showStation(id) { STSEL = id; renderStation(); drawMap(); }
+function renderStation() {
+  const s = allStations().find(x => x.id === STSEL), el = $('stInfo'); el.hidden = !s; if (!s) return;
+  const use = !B.st_off.includes(s.id);
+  el.innerHTML = '<b>' + esc(s.name) + '</b>' + (s.id === 'boat' ? '' : ' <span style="color:var(--mute)">' + s.id + '</span>') + '<br>' + esc(stationWords(s.id))
+    + '<div class="row"><button data-s="toggle" class="' + (use ? 'on' : '') + '">' + (use ? 'Used for the model pick' : 'Not used. Tap to use it') + '</button><button data-s="close">Close</button></div>';
+}
+function useStation(id, use) { B.st_off = B.st_off.filter(x => x !== id); if (!use) B.st_off.push(id); keep(true); render(); }
 function addPoint(lat, lon, name) {
   if (B.points.length >= MAX_POINTS) { toast('Up to ' + MAX_POINTS + ' points. Remove one first.', true); return; }
   let n = 1; while (B.points.some(p => p.name === 'Point ' + n)) n++;
@@ -1023,12 +1071,11 @@ function renderBest() {
     h += '</table></div>' + (cur !== 'auto' ? '<div class="row" style="margin-top:8px"><button data-use="auto">Go back to the best model</button></div>' : '');
   } else h += '<div class="note">Tick at least one station below. Using ' + esc(MNAME[DEFAULT_MODEL]) + ' until then.</div>';
   h += '<h2 style="margin-top:14px">Stations used</h2>';
-  for (const st of S.stations) {
-    const x = summary(st.id);
-    h += '<div class="st"><input type="checkbox" id="st' + st.id + '" data-st="' + st.id + '"' + (B.st_off.includes(st.id) ? '' : ' checked') + '><label for="st' + st.id + '">' + esc(st.name)
-      + '<br><span class="note" style="margin:0">' + st.n + ' hours, average ' + Math.round(st.avg) + ' kt, top ' + st.max + ' kt' + (x.best ? '. Closest here: ' + esc(MNAME[x.best]) + ', off by ' + x.err + ' kt' : '') + '</span></label></div>';
+  for (const st of allStations()) {
+    const none = !!stationMiss(st.id);
+    h += '<div class="st"><input type="checkbox" id="st' + st.id + '" data-st="' + st.id + '"' + (B.st_off.includes(st.id) ? '' : ' checked') + '><label for="st' + st.id + '"' + (none ? ' style="color:var(--mute)"' : '') + '>' + esc(st.name)
+      + '<br><span class="note" style="margin:0">' + esc(stationWords(st.id)) + '</span></label><button data-at="' + st.id + '">Map</button></div>';
   }
-  if (S.miss.length) h += '<div class="note">Not used: ' + S.miss.map(m => esc(m.name) + ' (' + esc(m.why) + ')').join(', ') + '.</div>';
   h += '<details><summary style="min-height:44px;line-height:44px;cursor:pointer;color:var(--mute)">What the numbers mean</summary><div class="note">1, 2 and 3 days are the average difference in knots between the measured wind and what the model had forecast that far ahead. Lower is better. '
     + 'Bias + means it blew harder than forecast. The last column is the same for hours that blew ' + STRONG_KT + ' kt or more, which matters most for a go or no-go. '
     + 'The pick weighs wind most and gusts half. A model with no forecasts kept from 2 or 3 days ahead can only win the days it has. '
@@ -1064,22 +1111,25 @@ function renderAge() {
 }
 
 function render() {
-  renderAge(); renderBest(); renderPoints(); drawMap(); renderPoint(); renderZones();
+  renderAge(); renderBest(); renderPoints(); renderStation(); drawMap(); renderPoint(); renderZones();
 }
 
 // ---------------------------------------------------------------- buttons
 function wire() {
   $('bDl').onclick = download;
   $('bestBox').addEventListener('click', ev => {
+    const at = ev.target.dataset.at;
+    if (at) { const s = allStations().find(x => x.id === at); goTo([s.lat - 0.2, s.lon - 0.4, s.lat + 0.2, s.lon + 0.4]); showStation(at); $('mapbox').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
     const m = ev.target.dataset.use; if (!m) return;
     try { localStorage.setItem('bwFcModel', m); } catch (e) {}
     render(); toast(m === 'auto' ? 'Charts use the best model' : 'Charts now use ' + MNAME[m]);
   });
-  $('bestBox').addEventListener('change', ev => {
-    const id = ev.target.dataset.st; if (!id) return;
-    B.st_off = B.st_off.filter(x => x !== id); if (!ev.target.checked) B.st_off.push(id);
-    keep(true); render();
-  });
+  $('bestBox').addEventListener('change', ev => { const id = ev.target.dataset.st; if (id) useStation(id, ev.target.checked); });
+  $('stInfo').onclick = ev => {
+    const a = ev.target.dataset.s;
+    if (a === 'close') { STSEL = null; renderStation(); drawMap(); }
+    if (a === 'toggle') useStation(STSEL, B.st_off.includes(STSEL));
+  };
   $('zGulf').onclick = () => fitView('gulf');
   $('bBoat').onclick = async () => {
     try { const o = await getJSON('/fc/obs?days=1', { timeout: 20000 }); HERE = o.here; } catch (e) {}

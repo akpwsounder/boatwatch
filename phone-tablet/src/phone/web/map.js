@@ -1,6 +1,6 @@
 // BoatWatch Map tab: browse the sound, with satellite imagery saved on the boat device, and save or
 // clean up areas. The dashed square in the middle is what Save this area would save.
-PAGE.view = 'bwMapView';
+PAGE.view = 'bwMapView'; PAGE.satKey = 'bwMapSat'; PAGE.sat = true;
 // ---------------------------------------------------------------- satellite imagery
 // The boat device downloads the imagery itself; this page only asks it to and shows progress.
 let imgTimer = null;
@@ -89,6 +89,7 @@ function saveHere() {
 }
 (async function start() {
   mapInput();
+  $('bSaved').onclick = () => { SAVED_ONLY = !SAVED_ONLY; $('bSaved').classList.toggle('on', SAVED_ONLY); if (SAVED_ONLY) FSAT = true; drawMap(); };
   $('bImg').onclick = saveHere; $('bImgStop').onclick = () => imgCmd({ action: 'stop' });
   $('imSize').onchange = () => { renderImagery(); drawMap(); }; $('imFine').onchange = renderImagery; $('bClean').onclick = cleanImagery;
   $('bBoat').onclick = () => { if (!HERE) toast('No recent GPS position on the boat device', true); else goTo([HERE.lat - 0.008, HERE.lon - 0.016, HERE.lat + 0.008, HERE.lon + 0.016]); };

@@ -378,7 +378,38 @@ function nearStation(p) {
 }
 
 // ---------------------------------------------------------------- the map (drawn by common.js)
-PAGE.tap = (lat, lon, hit) => hit ? select(hit.id) : addPoint(lat, lon);
+PAGE.tap = (lat, lon, hit) => {
+  if (hit) { select(hit.id); return; }
+  const [x, y] = proj(lat, lon), px = VB[2] / $('mapbox').getBoundingClientRect().width;
+  const st = allStations().map(s => { const [a, b] = proj(s.lat, s.lon); return [Math.hypot(a - x, b - y), s]; }).sort((a, b) => a[0] - b[0])[0];
+  if (st && st[0] < px * 20) { showStation(st[1].id); return; }
+  addPoint(lat, lon);
+};
+// The buoys and weather stations, plus the boat's own readings when it has enough
+let STSEL = null;
+const allStations = () => STATIONS.concat(((B.score && B.score.stations) || []).filter(s => s.id === 'boat'));
+const stationData = id => ((B.score && B.score.stations) || []).find(s => s.id === id);
+const stationMiss = id => ((B.score && B.score.miss) || []).find(s => s.id === id);
+PAGE.extra = px => allStations().map(s => {
+  const [x, y] = proj(s.lat, s.lon), r = px * (s.id === STSEL ? 11 : 8), use = !B.st_off.includes(s.id), none = !!stationMiss(s.id);
+  return '<g class="stn' + (none ? ' none' : use ? ' use' : '') + '"><path d="M' + x + ' ' + (y - r) + 'L' + (x + r) + ' ' + y + 'L' + x + ' ' + (y + r) + 'L' + (x - r) + ' ' + y + 'Z" stroke-width="' + (px * 2) + '"/>'
+    + (VB[2] < 160 ? '<text x="' + x + '" y="' + (y + px * 21) + '" text-anchor="middle" style="font-size:' + (px * 11) + 'px;stroke-width:' + (px * 3) + 'px">' + esc(s.name.split(',')[0]) + '</text>' : '') + '</g>';
+}).join('');
+const nmApart = (a, b) => Math.hypot((a.lat - b.lat) * 60, (a.lon - b.lon) * 60 * Math.cos(a.lat * Math.PI / 180));
+function stationWords(id) {
+  const d = stationData(id), m = stationMiss(id), s = allStations().find(x => x.id === id), p = B.points.find(x => x.id === SEL), x = d && summary(id);
+  return (p ? Math.round(nmApart(s, p)) + ' nm from ' + p.name + '. ' : '')
+    + (d ? d.n + ' hours this week, average ' + Math.round(d.avg) + ' kt, top ' + d.max + ' kt.' + (x.best ? ' Closest model here: ' + MNAME[x.best] + ', off by ' + x.err + ' kt.' : '')
+      : m ? 'Not used: ' + m.why + '.' : 'Readings come with the next download.');
+}
+function showStation(id) { STSEL = id; renderStation(); drawMap(); }
+function renderStation() {
+  const s = allStations().find(x => x.id === STSEL), el = $('stInfo'); el.hidden = !s; if (!s) return;
+  const use = !B.st_off.includes(s.id);
+  el.innerHTML = '<b>' + esc(s.name) + '</b>' + (s.id === 'boat' ? '' : ' <span style="color:var(--mute)">' + s.id + '</span>') + '<br>' + esc(stationWords(s.id))
+    + '<div class="row"><button data-s="toggle" class="' + (use ? 'on' : '') + '">' + (use ? 'Used for the model pick' : 'Not used. Tap to use it') + '</button><button data-s="close">Close</button></div>';
+}
+function useStation(id, use) { B.st_off = B.st_off.filter(x => x !== id); if (!use) B.st_off.push(id); keep(true); render(); }
 function addPoint(lat, lon, name) {
   if (B.points.length >= MAX_POINTS) { toast('Up to ' + MAX_POINTS + ' points. Remove one first.', true); return; }
   let n = 1; while (B.points.some(p => p.name === 'Point ' + n)) n++;
@@ -583,12 +614,11 @@ function renderBest() {
     h += '</table></div>' + (cur !== 'auto' ? '<div class="row" style="margin-top:8px"><button data-use="auto">Go back to the best model</button></div>' : '');
   } else h += '<div class="note">Tick at least one station below. Using ' + esc(MNAME[DEFAULT_MODEL]) + ' until then.</div>';
   h += '<h2 style="margin-top:14px">Stations used</h2>';
-  for (const st of S.stations) {
-    const x = summary(st.id);
-    h += '<div class="st"><input type="checkbox" id="st' + st.id + '" data-st="' + st.id + '"' + (B.st_off.includes(st.id) ? '' : ' checked') + '><label for="st' + st.id + '">' + esc(st.name)
-      + '<br><span class="note" style="margin:0">' + st.n + ' hours, average ' + Math.round(st.avg) + ' kt, top ' + st.max + ' kt' + (x.best ? '. Closest here: ' + esc(MNAME[x.best]) + ', off by ' + x.err + ' kt' : '') + '</span></label></div>';
+  for (const st of allStations()) {
+    const none = !!stationMiss(st.id);
+    h += '<div class="st"><input type="checkbox" id="st' + st.id + '" data-st="' + st.id + '"' + (B.st_off.includes(st.id) ? '' : ' checked') + '><label for="st' + st.id + '"' + (none ? ' style="color:var(--mute)"' : '') + '>' + esc(st.name)
+      + '<br><span class="note" style="margin:0">' + esc(stationWords(st.id)) + '</span></label><button data-at="' + st.id + '">Map</button></div>';
   }
-  if (S.miss.length) h += '<div class="note">Not used: ' + S.miss.map(m => esc(m.name) + ' (' + esc(m.why) + ')').join(', ') + '.</div>';
   h += '<details><summary style="min-height:44px;line-height:44px;cursor:pointer;color:var(--mute)">What the numbers mean</summary><div class="note">1, 2 and 3 days are the average difference in knots between the measured wind and what the model had forecast that far ahead. Lower is better. '
     + 'Bias + means it blew harder than forecast. The last column is the same for hours that blew ' + STRONG_KT + ' kt or more, which matters most for a go or no-go. '
     + 'The pick weighs wind most and gusts half. A model with no forecasts kept from 2 or 3 days ahead can only win the days it has. '
@@ -624,22 +654,25 @@ function renderAge() {
 }
 
 function render() {
-  renderAge(); renderBest(); renderPoints(); drawMap(); renderPoint(); renderZones();
+  renderAge(); renderBest(); renderPoints(); renderStation(); drawMap(); renderPoint(); renderZones();
 }
 
 // ---------------------------------------------------------------- buttons
 function wire() {
   $('bDl').onclick = download;
   $('bestBox').addEventListener('click', ev => {
+    const at = ev.target.dataset.at;
+    if (at) { const s = allStations().find(x => x.id === at); goTo([s.lat - 0.2, s.lon - 0.4, s.lat + 0.2, s.lon + 0.4]); showStation(at); $('mapbox').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
     const m = ev.target.dataset.use; if (!m) return;
     try { localStorage.setItem('bwFcModel', m); } catch (e) {}
     render(); toast(m === 'auto' ? 'Charts use the best model' : 'Charts now use ' + MNAME[m]);
   });
-  $('bestBox').addEventListener('change', ev => {
-    const id = ev.target.dataset.st; if (!id) return;
-    B.st_off = B.st_off.filter(x => x !== id); if (!ev.target.checked) B.st_off.push(id);
-    keep(true); render();
-  });
+  $('bestBox').addEventListener('change', ev => { const id = ev.target.dataset.st; if (id) useStation(id, ev.target.checked); });
+  $('stInfo').onclick = ev => {
+    const a = ev.target.dataset.s;
+    if (a === 'close') { STSEL = null; renderStation(); drawMap(); }
+    if (a === 'toggle') useStation(STSEL, B.st_off.includes(STSEL));
+  };
   $('zGulf').onclick = () => fitView('gulf');
   $('bBoat').onclick = async () => {
     try { const o = await getJSON('/fc/obs?days=1', { timeout: 20000 }); HERE = o.here; } catch (e) {}
