@@ -130,3 +130,12 @@ page = page.replace("<!DOCTYPE html>", "<!DOCTYPE html>\n<!-- BoatWatch Pi Forec
 with open(os.path.join(ROOT, "pi", "bw-pi-forecast.html"), "w", encoding="utf-8") as f:
     f.write(page)
 print("Built pi/bw-pi-forecast.html (%d KB)" % (len(page) // 1024))
+
+
+# ---- BoatWatch Pi's satellite imagery: the phone's imagery.py with the page script inside it
+img = DATA["FILES"]["imagery.py"] + "\n\n# The dashboard's imagery script (phone/web/imagery.js)\nPAGE_JS = %r\n" % web["imagery.js"]
+img = img.replace('"""BoatWatch satellite imagery:', '# Built by build/build.py from phone-tablet/src/phone/imagery.py, version %s\n"""BoatWatch satellite imagery:' % VERSION, 1)
+compile(img, "bw-pi-imagery.py", "exec")
+with open(os.path.join(ROOT, "pi", "bw-pi-imagery.py"), "w", encoding="utf-8") as f:
+    f.write(img)
+print("Built pi/bw-pi-imagery.py (%d KB)" % (len(img) // 1024))

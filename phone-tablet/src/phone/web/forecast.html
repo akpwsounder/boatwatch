@@ -63,6 +63,16 @@ select.msel{font-size:16px;padding:8px 10px;border-radius:8px;background:var(--b
  <div class="ctlmsg" aria-live="polite"></div>
 </section>
 
+<section class="card im ctl" id="imCard" hidden>
+ <h1 class="gh">Satellite imagery</h1>
+ <div class="note">Saves the State of Alaska's imagery around an anchorage, to show behind the swing track with no service. Pick a point from the map above, or the boat.</div>
+ <div class="row" style="align-items:center"><select id="imWhere" class="msel" aria-label="Where"></select><select id="imSize" class="msel" aria-label="Size"></select><button id="bImg">Save this area</button><button id="bImgStop" class="stop" hidden>Stop</button></div>
+ <div class="note" id="imEst"></div>
+ <div class="prog" id="imProg" aria-live="polite"></div>
+ <div id="imList"></div>
+ <div class="note" id="imCredit"></div>
+</section>
+
 <section class="card pt ctl" id="ptCard" hidden>
  <h1 class="gh" id="ptTitle">Point</h1>
  <div class="row" style="align-items:center"><label for="mSel" style="color:var(--mute);font-size:14px">Model:</label><select id="mSel" class="msel"></select></div>
@@ -89,7 +99,7 @@ select.msel{font-size:16px;padding:8px 10px;border-radius:8px;background:var(--b
   <div class="note">Zone numbers separated by commas, like 711, 712, 715, 716, 720. They download with the next Download.</div></details>
 </section>
 
-<p class="note" style="margin:0 4px">Model forecasts from <a href="https://open-meteo.com/" style="color:#7cc4ff">Open-Meteo</a> (CC BY 4.0). Zone and point forecasts from the National Weather Service. Shoreline from GSHHG. Not for navigation.</p>
+<p class="note" style="margin:0 4px">Model forecasts from <a href="https://open-meteo.com/" style="color:#7cc4ff">Open-Meteo</a> (CC BY 4.0). Zone and point forecasts from the National Weather Service. Shoreline from GSHHG. Satellite imagery © 2020 Maxar, Alaska Geospatial Office, USGS. Not for navigation.</p>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="/web/pws-map.js"></script>

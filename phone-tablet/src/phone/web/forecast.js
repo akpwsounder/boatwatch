@@ -397,6 +397,10 @@ function drawMap() {
     const [x, y] = proj(la, lo);
     h += '<circle class="town" cx="' + x + '" cy="' + y + '" r="' + (px * 2.5) + '"/><text class="townl" x="' + (x + px * 5) + '" y="' + (y - px * 4) + '" style="font-size:' + (px * 11) + 'px">' + n + '</text>';
   }
+  for (const a of IMG.areas) {   // saved satellite imagery
+    const [x, y] = proj(a.bounds[2], a.bounds[1]), [x2, y2] = proj(a.bounds[0], a.bounds[3]);
+    h += '<rect x="' + x + '" y="' + y + '" width="' + (x2 - x) + '" height="' + (y2 - y) + '" fill="#5fd39a" fill-opacity=".15" stroke="#5fd39a" stroke-width="' + px + '"/>';
+  }
   const here = HERE;
   if (here) {
     const [x, y] = proj(here.lat, here.lon);
@@ -465,10 +469,10 @@ function addPoint(lat, lon, name) {
   let n = 1; while (B.points.some(p => p.name === 'Point ' + n)) n++;
   const p = { id: 'p' + Date.now().toString(36), name: name || 'Point ' + n, lat: Math.round(lat * 1e4) / 1e4, lon: Math.round(lon * 1e4) / 1e4, added: Math.round(now()) };
   B.points.push(p); SEL = p.id;
-  keep(true); render();
+  keep(true); $('imWhere').value = ''; render();
   toast('Added ' + p.name + '. Tap Download to get its forecast.');
 }
-function select(id) { SEL = id; render(); $('ptCard').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+function select(id) { SEL = id; $('imWhere').value = id; render(); $('ptCard').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 
 function renderPoints() {
   $('plist').innerHTML = B.points.map((p, i) =>
@@ -702,12 +706,76 @@ function renderAge() {
 
 let HERE = null;
 function render() {
-  renderAge(); renderBest(); renderPoints(); drawMap(); renderPoint(); renderZones();
+  renderAge(); renderBest(); renderPoints(); drawMap(); renderPoint(); renderZones(); renderImagery();
+}
+
+// ---------------------------------------------------------------- satellite imagery
+// The boat device downloads the imagery itself; this page only asks it to and shows progress.
+let IMG = { areas: [], job: { state: 'idle' }, sizes: [], tile_bytes: 15000, zooms: [14, 18] }, imgTimer = null;
+async function loadImagery() {
+  try {
+    const r = await fetch('/img/areas', { cache: 'no-store' });
+    if (!r.ok) return;
+    IMG = await r.json(); $('imCard').hidden = false;
+  } catch (e) { if (IMG.job.state !== 'running') return; }
+  renderImagery(); drawMap();
+  clearTimeout(imgTimer);
+  if (IMG.job.state === 'running') imgTimer = setTimeout(loadImagery, 1500);
+}
+async function imgCmd(o) {
+  try {
+    const r = await fetch('/img/cmd', { method: 'POST', body: new URLSearchParams(o) });
+    toast((await r.json()).msg);
+  } catch (e) { toast('The boat device did not answer', true); }
+  loadImagery();
+}
+function imgTiles(lat, nm) {   // tiles for a square nm across, close enough for an estimate
+  let n = 0;
+  for (let z = IMG.zooms[0]; z <= IMG.zooms[1]; z++) n += (nm / 60 / Math.cos(lat * Math.PI / 180) / 360 * 2 ** z + 1) ** 2;
+  return Math.round(n);
+}
+const mb = b => b < 1e6 ? '<1 MB' : Math.round(b / 1e6) + ' MB';
+function renderImagery() {
+  if ($('imCard').hidden) return;
+  const w = $('imWhere'), z = $('imSize'), was = w.value || SEL, sz = z.value || '2', job = IMG.job, run = job.state === 'running';
+  w.innerHTML = B.points.map((p, i) => '<option value="' + p.id + '">' + (i + 1) + '. ' + esc(p.name) + '</option>').join('') + '<option value="boat">Boat position</option>';
+  if ([...w.options].some(o => o.value === was)) w.value = was;
+  z.innerHTML = IMG.sizes.map(s => '<option value="' + s + '">' + s + ' nm across</option>').join(''); z.value = sz;
+  const n = imgTiles(60.5, +z.value);
+  $('imEst').textContent = 'About ' + n.toLocaleString() + ' small pictures, roughly ' + mb(n * IMG.tile_bytes) + '. Uses that much data. Keep the phone in service until it finishes.';
+  $('bImg').disabled = run; $('bImgStop').hidden = !run;
+  $('imProg').innerHTML = run ? 'Saving ' + esc(job.name) + ': ' + Math.floor(100 * job.done / job.total) + '% (' + mb(job.bytes) + ')'
+    : job.msg ? (job.state === 'error' ? '<span class="bad">' + esc(job.msg) + '</span>' : esc(job.msg)) : '';
+  $('imList').innerHTML = IMG.areas.map(a => {
+    const now_ = run && job.id === a.id;
+    return '<div class="prow" style="margin:6px 0" data-id="' + a.id + '"><span style="flex:1">' + esc(a.name) + '<br><span class="note" style="margin:0">' + a.nm + ' nm across, '
+      + (now_ ? 'saving' : a.complete ? mb(a.bytes) : 'not finished') + '</span></span>'
+      + (a.complete || now_ ? '' : '<button data-act="finish"' + (run ? ' disabled' : '') + '>Finish</button>')
+      + '<button data-act="delete" class="stop" aria-label="Remove ' + esc(a.name) + '"' + (run ? ' disabled' : '') + '>✕</button></div>';
+  }).join('') || '<div class="note">No imagery saved yet.</div>';
+  $('imCredit').textContent = IMG.credit + '. Non-commercial use. Not for navigation.';
+}
+async function saveImagery() {
+  let p = B.points.find(x => x.id === $('imWhere').value);
+  if (!p) {
+    try { HERE = (await getJSON('/fc/obs?days=1', { timeout: 20000 })).here || HERE; } catch (e) {}
+    if (!HERE) { toast('No recent GPS position on the boat device', true); return; }
+    p = { name: 'Boat ' + mdate(now()), lat: HERE.lat, lon: HERE.lon };
+  }
+  imgCmd({ action: 'save', lat: p.lat, lon: p.lon, name: p.name, nm: $('imSize').value });
 }
 
 // ---------------------------------------------------------------- buttons
 function wire() {
   $('bDl').onclick = download;
+  $('bImg').onclick = saveImagery; $('bImgStop').onclick = () => imgCmd({ action: 'stop' });
+  $('imSize').onchange = renderImagery;
+  $('imList').onclick = ev => {
+    const row = ev.target.closest('.prow'), act = ev.target.dataset.act; if (!row || !act) return;
+    const a = IMG.areas.find(x => x.id === row.dataset.id);
+    if (act === 'delete' && !confirm('Remove the saved imagery for ' + a.name + '?')) return;
+    imgCmd({ action: act, id: a.id });
+  };
   $('zIn').onclick = () => zoom(0.6); $('zOut').onclick = () => zoom(1.6);
   $('zSound').onclick = () => fitView('sound'); $('zGulf').onclick = () => fitView('gulf');
   $('bBoat').onclick = async () => {
@@ -750,6 +818,6 @@ function wire() {
   await load();
   if (!VB) fitView('sound');
   SEL = B.points.length ? B.points[0].id : null;
-  render();
+  render(); loadImagery();
   try { const o = await getJSON('/fc/obs?days=1', { timeout: 20000 }); HERE = o.here; drawMap(); } catch (e) {}
 })();

@@ -69,11 +69,23 @@ function spotRows() {
   return A.filter(r => r[5] != null && Math.hypot((r[6] - ref[1]) * k, (r[5] - ref[0]) * FTDEG) <= 3);
 }
 function lastSpot() { if (!D.anchor_live) return null; const sp = spotRows(); return sp[sp.length - 1] || null; }
+// Saved satellite imagery behind the swing track (saved from the Forecasts tab). On or off is remembered on this device.
+let SAT = true;
+try { SAT = localStorage.getItem('bwSat') !== '0'; } catch (e) {}
+function drawSat(view, lat, lon) {
+  const have = view && BWImagery.covers(lat, lon), on = !!have && SAT;
+  $('zSat').hidden = !have; $('zSat').classList.toggle('on', on);
+  $('plot').parentNode.classList.toggle('on-sat', on);
+  $('satNote').hidden = !on;
+  if (on) $('satNote').textContent = BWImagery.credit + '. Can be 16 ft or more off from GPS. Not for navigation.';
+  BWImagery.draw($('sat'), on ? view : null);
+  return on;
+}
 function drawPlot() {
   const s = $('plot'), W = s.clientWidth, H = s.clientHeight;
   if (!W) return;
   const A = D.anchor_live ? spotRows() : [];   // cleared when the anchor alarm is off
-  if (!A.length) { S.plot = null; s.innerHTML = `<text x="${W/2}" y="${H/2}" text-anchor="middle">${D.anchor_live ? 'Anchor alarm on, waiting for GPS' : 'No anchor alarm running'}</text>`; return; }
+  if (!A.length) { S.plot = null; drawSat(null); s.innerHTML = `<text x="${W/2}" y="${H/2}" text-anchor="middle">${D.anchor_live ? 'Anchor alarm on, waiting for GPS' : 'No anchor alarm running'}</text>`; return; }
   const last = A[A.length - 1], alat = last[5], alon = last[6], rad = last[7] || 0;
   const k = Math.cos(alat * Math.PI / 180) * FTDEG;
   const xy = r => [(r[2] - alon) * k, (r[1] - alat) * FTDEG];
@@ -91,11 +103,18 @@ function drawPlot() {
   const sc = (Math.min(W, H) / 2 - 16) / ext, cx = W / 2 - mx * sc, cy = H / 2 + my * sc;   // cx, cy: the anchor on screen
   const X = x => (cx + x * sc).toFixed(1), Y = y => (cy - y * sc).toFixed(1);
   let h = `<line x1="${cx}" y1="0" x2="${cx}" y2="${H}" stroke="var(--grid)"/><line x1="0" y1="${cy}" x2="${W}" y2="${cy}" stroke="var(--grid)"/>`;
+  const sat = drawSat({w: alon + (0 - cx) / sc / k, e: alon + (W - cx) / sc / k, n: alat + cy / sc / FTDEG, s: alat - (H - cy) / sc / FTDEG,
+    wide: W, X: lo => cx + (lo - alon) * k * sc, Y: la => cy - (la - alat) * FTDEG * sc}, alat, alon);
   const step = niceStep(ext / 3);
   for (let r = step; r <= ext + Math.hypot(mx, my); r += step)
     h += `<circle cx="${cx}" cy="${cy}" r="${(r*sc).toFixed(1)}" fill="none" stroke="var(--grid)"/><text x="${cx + 4}" y="${(cy - r*sc - 4).toFixed(1)}">${Math.round(r)} ft</text>`;
   h += `<text x="12" y="14" style="fill:var(--ink)">N ↑</text>`;
   if (rad) h += `<circle cx="${cx}" cy="${cy}" r="${(rad*sc).toFixed(1)}" fill="none" stroke="var(--alarm)" stroke-width="1.5" stroke-dasharray="6 5"/>`;
+  if (sat) {   // dark edge under the track so it stands out on the imagery
+    let d = '';
+    A.forEach((r, i) => { const p = xy(r); d += (i && r[0] - A[i-1][0] <= GAP ? 'L' : 'M') + X(p[0]) + ' ' + Y(p[1]); });
+    h += `<path d="${d}" fill="none" stroke="#0b1118" stroke-opacity="0.75" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>`;
+  }
   for (let i = 1; i < A.length; i++) {
     if (A[i][0] - A[i-1][0] > GAP) continue;
     const a = xy(A[i-1]), b = xy(A[i]), w = nearest(D.wind, A[i][0], 120);
@@ -377,6 +396,8 @@ $('bLast').onclick = () => {
     busy('Starting anchor alarm...', {action: 'anchor_last', r});
 };
 $('zFit').onclick = () => setZoom({fit: ZM.fit === 'track' ? 'circle' : 'track', mult: 1});
+$('zSat').onclick = () => { SAT = !SAT; try { localStorage.setItem('bwSat', SAT ? '1' : '0'); } catch (e) {} drawPlot(); };
+(function sat() { BWImagery.load().then(drawPlot); setTimeout(sat, 300000); })();   // looks for newly saved areas every 5 minutes
 $('zIn').onclick = () => setZoom({mult: ZM.mult * 2});
 $('zOut').onclick = () => setZoom({mult: ZM.mult / 2});
 zoomBtns();

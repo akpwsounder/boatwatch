@@ -37,6 +37,9 @@ the rode fine-tune it, and "Rope length" corrects for stretch.
 Shore alerts (optional): a Meshtastic radio on USB sends alarm messages to a
 second Meshtastic radio you carry ashore. No internet needed.
 
+Satellite imagery (optional): needs bw-pi-imagery.py in the same folder. Save areas on the
+Forecasts tab while the Pi itself has internet; they show behind the anchor circle.
+
 Forecasts tab (http://192.168.50.1:8080/forecast): needs bw-pi-forecast.html in the same
 folder as this script. The page downloads forecasts in the phone or tablet's browser while
 it has service and keeps them here, and scores the weather models against the wind log.
@@ -46,7 +49,7 @@ post. The Pi reads its Bluetooth "Instant Readout" broadcast, so no pairing and
 no wiring to the Pi. Needs: pip install victron-ble, plus BATTERY_MAC and
 BATTERY_KEY below (from VictronConnect: Product info > Instant readout details).
 """
-import collections, glob, json, math, os, queue, socket, struct, subprocess, threading, time
+import collections, glob, importlib.util, json, math, os, queue, socket, struct, subprocess, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 from gpiozero import Button, DigitalOutputDevice
@@ -91,7 +94,7 @@ MAG_VARIATION = 16.0       # degrees, east positive; used only if no device on t
 SOURCE_SWITCH_S = 5        # use another device's GPS or heading if the current one goes quiet this long
 N2K_ADDRESS = 200          # preferred network address; moves to a free one if another device has it
 SEND_STALE_S = 60          # stop sending wind or weather if the WS3900 hasn't reported for this long
-VERSION = "bw-pi.py 16"
+VERSION = "bw-pi.py 17"
 MESH_PORT = None           # Meshtastic radio's port; None = find the RAK radio automatically
 MESH_REPEAT_MIN = 5        # repeat shore alerts this often while an alarm is still sounding
 MESH_STATUS_MIN = 60       # "all OK" message to shore this often; 0 turns it off
@@ -102,6 +105,22 @@ FC_FILE = os.path.expanduser("~/bw-pi/forecasts.json")   # what the Forecasts pa
 FC_SCORE_DAYS = 7          # days of wind log used to score the models
 SENSOR_HEIGHT_M = 3.0      # WS3900 height above the water; forecasts are for 10 m
 FC_MAX_BYTES = 8 * 1024 * 1024
+
+
+def load_imagery():
+    """Satellite imagery (bw-pi-imagery.py next to this script). Everything else works without it."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bw-pi-imagery.py")
+    try:
+        spec = importlib.util.spec_from_file_location("bw_pi_imagery", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    except Exception as e:
+        print("Running without satellite imagery:", e)
+        return None
+
+
+imagery = load_imagery()
 
 # Victron Smart Battery Sense (optional). Leave BATTERY_MAC empty to skip it.
 BATTERY_MAC = ""           # like "C1:23:45:67:89:AB", from VictronConnect
@@ -856,6 +875,9 @@ class Handler(BaseHTTPRequestHandler):
                 msg = "Could not save: %s" % e
             self.reply(json.dumps({"msg": msg}).encode())
             return
+        if self.path.startswith("/img/cmd"):
+            self.reply(json.dumps(imagery.web_post(raw) if imagery else {"msg": "bw-pi-imagery.py is missing"}).encode())
+            return
         body = raw.decode(errors="ignore")
         f = {k: v[0] for k, v in parse_qs(body).items()}
         if self.path.startswith("/cmd"):  # dashboard buttons
@@ -884,6 +906,18 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(b"")
 
     def do_GET(self):
+        if self.path.startswith("/img/"):   # saved satellite imagery
+            code, body, ctype, cache = imagery.web_get(self.path) if imagery else (404, b"", "text/plain", "no-store")
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", cache)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path == "/imagery.js":
+            self.reply((imagery.PAGE_JS if imagery else "").encode(), "text/javascript; charset=utf-8")
+            return
         if self.path.startswith("/json"):
             self.reply(json.dumps(status()).encode())
         elif self.path.startswith("/check"):
@@ -1378,6 +1412,8 @@ button{flex:1;min-width:64px;padding:14px 6px;font-size:17px;border:0;border-rad
 button.on{background:#1565c0;font-weight:bold}button.stop{background:#4a2020}
 #silence{width:100%;margin-top:10px;padding:20px;font-size:24px;background:#c62828;font-weight:bold}
 #msg{min-height:22px;color:#fc6;margin-top:8px}svg{display:block;margin:8px auto}
+#mapwrap{position:relative;width:min(100%,360px);aspect-ratio:1;margin:8px auto}#mapwrap svg{position:absolute;inset:0;width:100%;height:100%;margin:0}
+#sat{position:absolute;inset:0;overflow:hidden;border-radius:10px;filter:brightness(1.5)}#sat img{position:absolute;max-width:none}
 table{width:100%;border-collapse:collapse}td{padding:6px;border-bottom:1px solid #333}
 </style></head><body>
 <div style="display:flex;gap:6px;margin:-4px 0 10px"><a href="/" style="flex:1;text-align:center;padding:12px;border-radius:10px 10px 0 0;background:#222;color:#eee;font-weight:bold;text-decoration:none;border-top:3px solid #1565c0">BoatWatch Pi</a><a href="/forecast" style="flex:1;text-align:center;padding:12px;border-radius:10px 10px 0 0;background:#1a1a1a;color:#9ab;font-weight:bold;text-decoration:none">Forecasts</a></div>
@@ -1401,7 +1437,9 @@ table{width:100%;border-collapse:collapse}td{padding:6px;border-bottom:1px solid
 </div>
 <h2>Anchor</h2>
 <div id="anchor">--</div>
-<svg id="map" width="220" height="220" viewBox="0 0 220 220"></svg>
+<div id="mapwrap"><div id="sat"></div><svg id="map" width="220" height="220" viewBox="0 0 220 220"></svg></div>
+<div class="dim" id="satnote" style="font-size:12px;text-align:center"></div>
+<div class="row" style="margin-bottom:8px"><button id="satbtn" style="display:none" onclick="satOn=!satOn;try{localStorage.setItem('bwSat',satOn?'1':'0')}catch(e){}load()">Imagery</button></div>
 <div class="row">
  <button onclick="cmd('anchor_set')">Set anchor here</button>
  <button onclick="cmd('radius_fit')">Fit radius</button>
@@ -1446,7 +1484,18 @@ table{width:100%;border-collapse:collapse}td{padding:6px;border-bottom:1px solid
  <button onclick="ask('rode_extra','Feet to add to the rope length for stretch, like 10 (or -5 to take off)')">Rope length</button>
 </div>
 <table id="check"></table>
+<script src="/imagery.js"></script>
 <script>
+var satOn=true;try{satOn=localStorage.getItem('bwSat')!='0'}catch(e){}
+function sat(lat,lon,ftpx){ // ftpx: feet per screen pixel, anchor in the middle
+ if(!window.BWImagery)return;
+ var have=lat!=null&&BWImagery.covers(lat,lon),on=have&&satOn,b=document.getElementById('satbtn'),w=document.getElementById('mapwrap').clientWidth;
+ b.style.display=have?'':'none';b.className=on?'on':'';
+ document.getElementById('satnote').textContent=on?BWImagery.credit+'. Can be 16 ft or more off from GPS. Not for navigation.':'';
+ var k=364812*Math.cos((lat||0)*Math.PI/180),h=w/2*ftpx;
+ BWImagery.draw(document.getElementById('sat'),on?{w:lon-h/k,e:lon+h/k,n:lat+h/364812,s:lat-h/364812,wide:w,
+  X:function(x){return w/2+(x-lon)*k/ftpx},Y:function(y){return w/2-(y-lat)*364812/ftpx}}:null)}
+if(window.BWImagery){BWImagery.load();setInterval(BWImagery.load,300000)}
 function post(a,v){return fetch('/cmd',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
  body:'a='+a+'&v='+encodeURIComponent(v||'')}).then(r=>r.json())}
 function cmd(a,v){post(a,v).then(r=>{document.getElementById('msg').textContent=r.msg;load()})}
@@ -1494,13 +1543,15 @@ function load(){fetch('/json').then(r=>r.json()).then(d=>{
  document.getElementById('windlim').textContent=d.wind_on?'Alarm at gusts '+d.gust+' or sustained '+d.sustained+' kt':'Wind alarm off';
  document.querySelectorAll('[data-w]').forEach(e=>e.className=(d.wind_on&&e.dataset.w==key)?'on':'');
  var m=document.getElementById('map');
- if(!d.anchor){document.getElementById('anchor').textContent='Anchor alarm off. Hold the button 3 s or tap Set anchor here.';m.innerHTML='';return}
+ if(!d.anchor){document.getElementById('anchor').textContent='Anchor alarm off. Hold the button 3 s or tap Set anchor here.';m.innerHTML='';sat(null);return}
  document.getElementById('anchor').innerHTML='<span class="big">'+f0(d.distance_ft)+'</span> ft from anchor, radius <span class="big">'+f0(d.radius)+'</span> ft';
  var s='<circle cx="110" cy="110" r="4" fill="#9ab"/>';
+ var kk=95/Math.max(d.radius,1);
  if(d.lat!=null){var ft=364812,dx=(d.lon-d.anchor[1])*Math.cos(d.lat*Math.PI/180)*ft,dy=(d.lat-d.anchor[0])*ft,
-  k=95/Math.max(d.radius,Math.hypot(dx,dy)*1.1);
+  k=kk=95/Math.max(d.radius,Math.hypot(dx,dy)*1.1);
   s='<circle cx="110" cy="110" r="'+d.radius*k+'" fill="none" stroke="#1565c0" stroke-width="2"/>'+s+
    '<circle cx="'+(110+dx*k)+'" cy="'+(110-dy*k)+'" r="7" fill="'+(d.distance_ft>d.radius?'#e53935':'#43a047')+'"/>'}
+ sat(d.anchor[0],d.anchor[1],220/document.getElementById('mapwrap').clientWidth/kk);
  m.innerHTML=s}).catch(e=>{var b=document.getElementById('banner');b.textContent='Lost connection to BoatWatch Pi';b.className='alarm'})}
 load();setInterval(load,3000);
 </script></body></html>"""

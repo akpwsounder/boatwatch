@@ -1,6 +1,6 @@
 import http.server, json, os, glob, csv, time, sys, subprocess, urllib.parse, threading
 sys.path.insert(0, os.path.expanduser("~"))
-import boatlog, nav, weather, settings, forecast
+import boatlog, nav, weather, settings, forecast, imagery
 
 PORT = 8081
 WX_HOURS = 12   # weather charts open at 12 hours (12, 24 or 48 with the buttons)
@@ -508,6 +508,15 @@ def wx_rows(wxh=WX_HOURS):
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path.startswith("/img/"):      # saved satellite imagery
+            code, body, ctype, cache = imagery.web_get(self.path)
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", cache)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path.startswith("/help"):
             body, ctype = web_file("help.html")
         elif self.path.startswith("/forecast"):
@@ -558,6 +567,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             if self.path.startswith("/fc/save"):   # the Forecasts page keeping what it downloaded
                 m = forecast.save(raw)
+            elif self.path.startswith("/img/cmd"):
+                m = imagery.web_post(raw)
             else:
                 m = control({k: v[0] for k, v in urllib.parse.parse_qs(raw.decode(errors="ignore")).items()})
         except Exception as e:

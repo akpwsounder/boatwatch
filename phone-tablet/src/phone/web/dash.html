@@ -47,8 +47,9 @@
  <div class="ctlmsg" aria-live="polite"></div>
  </div>
   <h2>Swing track, colored by gust, north up</h2>
-  <div class="ctl row" style="margin:0 0 6px;align-items:center"><button id="zFit">Fit track</button><button id="zOut" aria-label="Zoom out">−</button><button id="zIn" aria-label="Zoom in">+</button><span id="zTxt" style="color:var(--mute);font-size:14px"></span></div>
-  <div class="plot"><svg class="f" id="plot"></svg></div>
+  <div class="ctl row" style="margin:0 0 6px;align-items:center"><button id="zFit">Fit track</button><button id="zOut" aria-label="Zoom out">−</button><button id="zIn" aria-label="Zoom in">+</button><button id="zSat" hidden>Imagery</button><span id="zTxt" style="color:var(--mute);font-size:14px"></span></div>
+  <div class="plot"><div class="sat" id="sat"></div><svg class="f" id="plot"></svg></div>
+  <div class="satnote" id="satNote" hidden></div>
   <div class="legend"><span>Gust 0</span><div class="ramp" id="ramp"></div><span>25+ kt</span><span><span class="sw" style="background:var(--alarm)"></span>alarm radius</span></div>
   <div id="readout">Tap or drag on a chart to see any moment of the night.</div>
   <h2>Distance from anchor, ft, last <span class="hrs">12</span> h</h2><div class="ts"><svg class="f" id="tsD"></svg></div>
@@ -92,5 +93,6 @@
  <p style="margin:6px 4px 2px;font-size:14px"><a href="/help" style="color:#7cc4ff">Guide and checklists</a></p>
 </section>
 </main>
+<script src="/web/imagery.js"></script>
 <script src="/web/dash.js"></script><div id="toast" role="status" aria-live="polite"></div>
 </body></html>
