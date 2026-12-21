@@ -15,6 +15,7 @@ through a Waveshare 2-CH CAN HAT+ (its CAN_0 channel), which shows up as can0.
   PGN 130306  apparent wind speed and angle off the bow, every second
   PGN 130311  outside air temperature, humidity and pressure, every 2 seconds
   PGN 130314  barometric pressure (finer steps), every 2 seconds
+  PGN 128777  rode out from the drum counter, every second (windlass status)
   It joins the network as a proper device: claims an address (PGN 60928),
   answers the plotter's questions about what it is (PGN 126996, 126464) and
   sends a heartbeat (PGN 126993). The WS3900 only reports every 16 seconds,
@@ -24,6 +25,12 @@ Dashboard for the phone and tablets: http://192.168.50.1:8080/
 
 Physical button: short press = silence, hold 3 s = set anchor here
 (2 short chirps = anchor set, 4 chirps = no GPS fix yet).
+
+Rode counter (optional): two magnetic reed switches beside the anchor drum,
+with magnets on the drum's flange, on GPIO5 and GPIO6. The order they close in
+says which way the drum turns. Because the drum empties as rode pays out, each
+pulse is a different length: a one-time calibration (marks on the rode every
+10 ft or so) gives a table of pulses to feet, and rode out is read from it.
 
 Shore alerts (optional): a Meshtastic radio on USB sends alarm messages to a
 second Meshtastic radio you carry ashore. No internet needed.
@@ -53,6 +60,11 @@ LOG_DIR = os.path.expanduser("~/bw-pi/logs")   # one wind log file per day
 PORT = 8080
 RELAY_PIN = 26             # GPIO26, physical pin 37 (GPIO17 belongs to the CAN HAT)
 BUTTON_PIN = 27            # GPIO27, physical pin 13
+RODE_PIN_A = 5             # GPIO5, physical pin 29: the reed switch a magnet reaches first when paying out
+RODE_PIN_B = 6             # GPIO6, physical pin 31: the second reed switch
+RODE_FT_PER_PULSE = 0.5    # rough guess used only until the rode is calibrated
+BOAT_LENGTH_FT = 25.0      # used by "Radius from rode"
+AUTO_DROP_FT = 10.0        # with Auto drop on, the anchor is set here when this much rode is out
 SETTINGS_FILE = os.path.expanduser("~/bw-pi/settings.json")
 
 MPH_TO_KT = 0.868976
@@ -63,7 +75,7 @@ MAG_VARIATION = 16.0       # degrees, east positive; used only if no device on t
 SOURCE_SWITCH_S = 5        # use another device's GPS or heading if the current one goes quiet this long
 N2K_ADDRESS = 200          # preferred network address; moves to a free one if another device has it
 SEND_STALE_S = 60          # stop sending wind or weather if the WS3900 hasn't reported for this long
-VERSION = "bw-pi.py 12"
+VERSION = "bw-pi.py 13"
 MESH_PORT = None           # Meshtastic radio's port; None = find the RAK radio automatically
 MESH_REPEAT_MIN = 5        # repeat shore alerts this often while an alarm is still sounding
 MESH_STATUS_MIN = 60       # "all OK" message to shore this often; 0 turns it off
@@ -78,7 +90,9 @@ LOW_VOLTS_MIN = 3          # voltage must stay low this many minutes (ignores wi
 # Saved settings: survive reboots and power cuts
 settings = {"wind_on": True, "gust": 15.0, "sustained": 10.0,
             "anchor": None, "radius": DEFAULT_RADIUS_FT,
-            "compass_offset": 0.0, "n2k_send": True}
+            "compass_offset": 0.0, "n2k_send": True,
+            "rode_count": 0, "rode_cal": [], "rode_calibrating": False,
+            "rode_reverse": False, "rode_auto_drop": True}
 # Live readings: not saved
 state = {"wind_kt": None, "gust_kt": None, "wind_dir": None, "wind_time": 0.0,
          "lat": None, "lon": None, "gps_time": 0.0, "distance_ft": None,
@@ -90,6 +104,9 @@ state = {"wind_kt": None, "gust_kt": None, "wind_dir": None, "wind_time": 0.0,
          "air_c": None, "humidity": None, "pressure_hpa": None,
          "n2k_addr": None, "n2k_sent_time": 0.0, "n2k_send_error": None,
          "volts": None, "batt_temp_c": None, "batt_time": 0.0, "batt_low_since": None,
+         "rode_switches": {"A": False, "B": False}, "rode_path": [], "rode_edges": 0,
+         "rode_time": 0.0, "rode_motion": 0,
+         "rode_speed": 0.0, "rode_dirty": False,
          "alarms": [], "sounding": False}
 silenced = set()
 lock = threading.Lock()
@@ -218,7 +235,7 @@ def update_true_wind(now):
 
 LOG_FIELDS = ["time", "wind_kt", "gust_kt", "wind_dir_bow", "heading", "sog_kt", "cog",
               "true_wind_kt", "true_gust_kt", "true_wind_dir", "true_wind_note",
-              "lat", "lon", "air_c", "humidity", "pressure_hpa"]
+              "lat", "lon", "air_c", "humidity", "pressure_hpa", "rode_ft"]
 
 
 def log_report():
@@ -227,7 +244,7 @@ def log_report():
     row = [time.strftime("%Y-%m-%d %H:%M:%S"), s["wind_kt"], s["gust_kt"], s["wind_dir"],
            s.get("true_wind_hdg"), s.get("true_wind_sog"), s.get("true_wind_cog"),
            s["true_wind_kt"], s["true_gust_kt"], s["true_wind_dir"], s["true_wind_note"],
-           s["lat"], s["lon"], s["air_c"], s["humidity"], s["pressure_hpa"]]
+           s["lat"], s["lon"], s["air_c"], s["humidity"], s["pressure_hpa"], rode_feet()]
     cells = ["" if v is None else ("%.6f" % v if k in ("lat", "lon") else
              "%.1f" % v if isinstance(v, float) else str(v)) for k, v in zip(LOG_FIELDS, row)]
     path = os.path.join(LOG_DIR, "wind-%s.csv" % time.strftime("%Y-%m-%d"))
@@ -286,6 +303,105 @@ def set_anchor_here():
     return True, "Anchor set. Radius %.0f ft until you tap Fit" % DEFAULT_RADIUS_FT
 
 
+# ---- Rode counter ----
+def rode_feet(count=None):
+    """Feet of rode out for a pulse count, from the calibration table."""
+    count = settings["rode_count"] if count is None else count
+    cal = sorted(settings["rode_cal"])
+    if not cal:
+        return count * RODE_FT_PER_PULSE
+    pts = [(0, 0.0)] + [(c, f) for c, f in cal if c > 0]
+    if len(pts) == 1:
+        return count * RODE_FT_PER_PULSE
+    for (c0, f0), (c1, f1) in zip(pts, pts[1:]):
+        if count <= c1:
+            break
+    # inside the table: between the two marks; past the last mark: carry on at the last step's rate
+    return max(0.0, f0 + (count - c0) * (f1 - f0) / (c1 - c0))
+
+
+def on_rode(sensor, closed):
+    """A reed switch opened or closed. Called with the lock held.
+    The two switches sit close enough that a magnet closes both at once in the middle of its pass,
+    so a magnet going by while paying out reads A, A+B, B, then neither. A magnet that backs off
+    before reaching B (A, then neither) doesn't count."""
+    state["rode_switches"][sensor] = closed
+    state["rode_edges"] += 1
+    now_state = (state["rode_switches"]["A"], state["rode_switches"]["B"])
+    path = state["rode_path"]
+    if now_state == (False, False):
+        if path == [(True, False), (True, True), (False, True)]:
+            step = 1
+        elif path == [(False, True), (True, True), (True, False)]:
+            step = -1
+        else:
+            step = 0
+        state["rode_path"] = []
+        if step:
+            if settings["rode_reverse"]:
+                step = -step
+            rode_step(step, time.monotonic())
+        return
+    if not path or path[-1] != now_state:
+        if len(path) >= 2 and path[-2] == now_state:   # stepped back: undo the last state
+            path.pop()
+        else:
+            path.append(now_state)
+            del path[:-3]
+
+
+def rode_step(step, now):
+    before = rode_feet()
+    settings["rode_count"] = max(0, settings["rode_count"] + step)
+    after = rode_feet()
+    if state["rode_time"]:
+        dt = now - state["rode_time"]
+        if dt > 0:
+            state["rode_speed"] = abs(after - before) / dt
+    state["rode_time"], state["rode_motion"], state["rode_dirty"] = now, step, True
+    if (step > 0 and settings["rode_auto_drop"] and not settings["anchor"] and not settings["rode_calibrating"]
+            and before < AUTO_DROP_FT <= after):
+        ok, msg = set_anchor_here()
+        print("Auto drop:", msg)
+        chirp(2 if ok else 4)
+
+
+def rode_command(action, value):
+    """Rode counter buttons. Called with the lock held."""
+    if action == "rode_zero":
+        settings["rode_count"] = 0
+        msg = "Rode set to 0 ft"
+    elif action == "rode_cal_start":
+        settings.update(rode_count=0, rode_cal=[], rode_calibrating=True)
+        msg = "Calibrating from 0 ft. Pay out to each mark and tap Mark"
+    elif action == "rode_mark":
+        if not settings["rode_calibrating"]:
+            return "Tap Calibrate rode first"
+        feet, count = float(value), settings["rode_count"]
+        if count <= 0:
+            return "No drum turns counted yet. Pay out some rode first"
+        cal = [p for p in settings["rode_cal"] if p[0] != count and p[1] != feet]
+        cal.append([count, feet])
+        settings["rode_cal"] = sorted(cal)
+        msg = "Mark %.0f ft saved (%d marks)" % (feet, len(cal))
+    elif action == "rode_cal_done":
+        if len(settings["rode_cal"]) < 2:
+            return "Mark at least 2 points first"
+        settings["rode_calibrating"] = False
+        msg = "Rode calibrated with %d marks" % len(settings["rode_cal"])
+    elif action == "rode_reverse":
+        settings["rode_reverse"] = not settings["rode_reverse"]
+        msg = "Rode count direction reversed"
+    elif action == "rode_auto":
+        settings["rode_auto_drop"] = not settings["rode_auto_drop"]
+        msg = "Auto drop %s" % ("on" if settings["rode_auto_drop"] else "off")
+    else:
+        return "Unknown command"
+    save_settings()
+    state["rode_dirty"] = False
+    return msg
+
+
 def command(action, value):
     """Run a dashboard command. Called with the lock held. Returns a message."""
     if action == "silence":
@@ -310,6 +426,8 @@ def command(action, value):
         return "Anchor alarm off"
     if action.startswith("compass"):
         return compass_command(action, value)
+    if action.startswith("rode"):
+        return rode_command(action, value)
     if action == "n2k_send":
         settings["n2k_send"] = not settings["n2k_send"]
         save_settings()
@@ -324,6 +442,10 @@ def command(action, value):
         if state["distance_ft"] is None:
             return "No GPS fix yet"
         settings["radius"] = round(state["distance_ft"] + FIT_MARGIN_FT)
+    elif action == "radius_rode":
+        if not state["rode_time"] and not settings["rode_count"]:
+            return "No rode counted. Is the rode counter connected?"
+        settings["radius"] = round(rode_feet() + BOAT_LENGTH_FT + FIT_MARGIN_FT)
     elif action == "test":
         if state["sounding"]:
             return "An alarm is already sounding"
@@ -511,6 +633,12 @@ def system_check():
         ["NMEA 2000", n2k_up and n2k_seen and n2k_age < 10, n2k_words],
         ["GPS", "gps" in sources and gps_age < GPS_STALE_S, gps_words],
         ["Heading", compass_age < HEADING_STALE_S, hdg_words],
+        ["Rode counter", len(settings["rode_cal"]) >= 2 and not settings["rode_calibrating"],
+         ("calibrating, %d marks so far" % len(settings["rode_cal"])) if settings["rode_calibrating"] else
+         ("calibrated with %d marks, %.0f ft out" % (len(settings["rode_cal"]), rode_feet()))
+         if len(settings["rode_cal"]) >= 2 else
+         ("not calibrated yet; %d switch changes seen" % state["rode_edges"]) if state["rode_edges"] else
+         "not calibrated yet (optional)"],
         ["Sending to plotter", (not settings["n2k_send"]) or (sent_ever and sent_age < 10 and not send_err),
          send_words(addr, sent_ever, sent_age, send_err, n2k_seen)],
         ["Battery sensor", batt_seen and batt_age < BATTERY_STALE_S, batt_words],
@@ -535,6 +663,9 @@ def status():
         d["batt_fresh"] = battery_fresh(now)
         d["batt_age"] = round(now - state["batt_time"]) if state["batt_time"] else None
         d["low_volts"] = LOW_VOLTS
+        d["rode_ft"] = rode_feet()
+        d["rode_cal_n"] = len(settings["rode_cal"])
+        d["rode_moving"] = state["rode_motion"] if now - state["rode_time"] < 3 else 0
     return d
 
 
@@ -731,9 +862,9 @@ def handle(pgn, src, data):
 # ---- Sending onto NMEA 2000 ----
 PGN_ISO_ACK, PGN_ISO_REQUEST, PGN_ADDRESS_CLAIM = 59392, 59904, 60928
 PGN_PGN_LIST, PGN_HEARTBEAT, PGN_PRODUCT_INFO = 126464, 126993, 126996
-PGN_WIND, PGN_ENVIRONMENT, PGN_PRESSURE = 130306, 130311, 130314
+PGN_WIND, PGN_ENVIRONMENT, PGN_PRESSURE, PGN_WINDLASS = 130306, 130311, 130314, 128777
 SENT_PGNS = [PGN_ISO_ACK, PGN_ADDRESS_CLAIM, PGN_PGN_LIST, PGN_HEARTBEAT, PGN_PRODUCT_INFO,
-             PGN_WIND, PGN_ENVIRONMENT, PGN_PRESSURE]
+             PGN_WIND, PGN_ENVIRONMENT, PGN_PRESSURE, PGN_WINDLASS]
 READ_PGNS = [PGN_ISO_REQUEST, PGN_ADDRESS_CLAIM, PGN_POSITION, PGN_COG_SOG, PGN_HEADING, PGN_VARIATION,
              PGN_TURN_RATE, PGN_ATTITUDE]
 can_sock = None      # the open CAN socket, shared with the sender
@@ -881,6 +1012,16 @@ def pressure_message(sid, pressure_hpa):
     return struct.pack("<BBBiB", sid, 0, 0, round(pressure_hpa * 1000), 0xFF)
 
 
+def windlass_message(sid, rode_ft, motion, speed_ftps):
+    """PGN 128777 Anchor Windlass Operating Status: rode out in 0.1 m, line speed in 0.01 m/s.
+    Motion: 0 stopped, 1 paying out, 2 coming in. Docked when no rode is out."""
+    moving = {1: 1, -1: 2}.get(motion, 0)
+    rode = min(round(rode_ft * 0.3048 * 10), 0xFFFC)
+    speed = min(round(speed_ftps * 0.3048 * 100), 0xFFFC) if moving else 0
+    docked = 1 if rode == 0 else 0
+    return struct.pack("<BBBHHB", sid, 0, moving | (3 << 2) | 0xF0, rode, speed, docked)   # no events flagged
+
+
 def n2k_send_loop():
     """Send wind every second and weather every 2 seconds while the adapter is up."""
     sid, tick, beat = 0, 0, 0
@@ -894,9 +1035,14 @@ def n2k_send_loop():
             if tick % 60 == 1:   # heartbeat every minute
                 send(PGN_HEARTBEAT, struct.pack("<HBB", 60000, beat, 0xC0) + b"\xff" * 4, priority=7)
                 beat = (beat + 1) % 253
-            if not settings["n2k_send"] or now - state["wind_time"] > SEND_STALE_S or state["wind_kt"] is None:
+            if not settings["n2k_send"]:
                 continue
             sid = (sid + 1) % 253
+            if state["rode_time"] or settings["rode_count"] or settings["rode_cal"]:   # a counter is fitted
+                motion = state["rode_motion"] if now - state["rode_time"] < 3 else 0
+                send(PGN_WINDLASS, windlass_message(sid, rode_feet(), motion, state["rode_speed"]), priority=3)
+            if now - state["wind_time"] > SEND_STALE_S or state["wind_kt"] is None:
+                continue
             if send(PGN_WIND, wind_message(sid, state["wind_kt"], state["wind_dir"] or 0), priority=2):
                 state["n2k_sent_time"] = now
             if tick % 2 == 0 and (state["air_c"] is not None or state["pressure_hpa"] is not None):
@@ -969,6 +1115,17 @@ def main():
 
     button.when_pressed = pressed
     button.when_held = held
+
+    def rode(sensor, closed):
+        def edge():
+            with lock:
+                on_rode(sensor, closed)
+        return edge
+
+    rode_a = Button(RODE_PIN_A, pull_up=True, bounce_time=0.005)
+    rode_b = Button(RODE_PIN_B, pull_up=True, bounce_time=0.005)
+    rode_a.when_pressed, rode_a.when_released = rode("A", True), rode("A", False)
+    rode_b.when_pressed, rode_b.when_released = rode("B", True), rode("B", False)
     threading.Thread(target=n2k_loop, daemon=True).start()
     threading.Thread(target=n2k_send_loop, daemon=True).start()
     threading.Thread(target=mesh_loop, daemon=True).start()
@@ -984,6 +1141,9 @@ def main():
         with lock:
             now = time.monotonic()
             update_heading()  # drops the heading once it goes stale
+            if state["rode_dirty"] and now - state["rode_time"] > 5:   # save the count once the drum stops
+                save_settings()
+                state["rode_dirty"] = False
             state["alarms"] = check_alarms(now)
             kinds = {kind for kind, _ in state["alarms"]}
             silenced.intersection_update(kinds)  # a cleared alarm re-arms
@@ -1056,6 +1216,12 @@ table{width:100%;border-collapse:collapse}td{padding:6px;border-bottom:1px solid
  <button onclick="ask('radius_set','Radius in feet')">Set radius</button>
  <button class="stop" onclick="if(confirm('Turn off the anchor alarm?'))cmd('anchor_stop')">Anchor off</button>
 </div>
+<h2>Rode</h2>
+<div><span class="big" id="rode">--</span> ft out <span class="dim" id="rodeinfo"></span></div>
+<div class="row" style="margin-top:8px">
+ <button onclick="cmd('radius_rode')">Radius from rode</button>
+ <button onclick="if(confirm('Is the anchor fully up? This sets rode out to 0.'))cmd('rode_zero')">Zero (anchor up)</button>
+</div>
 <div id="battbox" style="display:none">
 <h2>Battery</h2>
 <div><span class="big" id="volts">--</span> V <span class="dim">at the battery switch</span></div>
@@ -1075,6 +1241,13 @@ table{width:100%;border-collapse:collapse}td{padding:6px;border-bottom:1px solid
 </div><div class="row" style="margin-top:8px">
  <button onclick="cmd('mesh_test')">Test shore radio</button>
  <button id="n2ksend" onclick="cmd('n2k_send')">Send to plotter</button>
+</div><div class="row" style="margin-top:8px">
+ <button onclick="if(confirm('Anchor fully up? This starts a new rode calibration.'))cmd('rode_cal_start')">Calibrate rode</button>
+ <button onclick="ask('rode_mark','Feet of rode out at this mark, like 30')">Mark</button>
+ <button onclick="cmd('rode_cal_done')">Done calibrating</button>
+</div><div class="row" style="margin-top:8px">
+ <button id="rodeauto" onclick="cmd('rode_auto')">Auto drop</button>
+ <button onclick="if(confirm('Reverse which way the rode counts?'))cmd('rode_reverse')">Reverse rode count</button>
 </div>
 <table id="check"></table>
 <script>
@@ -1115,6 +1288,11 @@ function load(){fetch('/json').then(r=>r.json()).then(d=>{
  document.getElementById('n2ksend').className=d.n2k_send?'on':'';
  document.getElementById('acc').textContent=d.heading==null?'(no heading on NMEA 2000)':
   'from NMEA 2000'+(d.compass_offset?', trim '+(d.compass_offset>0?'+':'')+Math.round(d.compass_offset)+'\\u00b0':'');
+ document.getElementById('rode').textContent=f0(d.rode_ft);
+ document.getElementById('rodeinfo').textContent=(d.rode_calibrating?'(CALIBRATING, '+d.rode_cal_n+' marks)':
+  d.rode_cal_n<2?'(not calibrated)':'')+(d.rode_moving>0?' paying out':d.rode_moving<0?' coming in':'');
+ document.getElementById('rodeauto').textContent='Auto drop: '+(d.rode_auto_drop?'on':'off');
+ document.getElementById('rodeauto').className=d.rode_auto_drop?'on':'';
  battery(d);
  var key=d.gust+'/'+d.sustained;
  document.getElementById('windlim').textContent=d.wind_on?'Alarm at gusts '+d.gust+' or sustained '+d.sustained+' kt':'Wind alarm off';
