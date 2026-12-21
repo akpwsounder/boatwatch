@@ -26,11 +26,13 @@ Dashboard for the phone and tablets: http://192.168.50.1:8080/
 Physical button: short press = silence, hold 3 s = set anchor here
 (2 short chirps = anchor set, 4 chirps = no GPS fix yet).
 
-Rode counter (optional): two magnetic reed switches beside the anchor drum,
-with magnets on the drum's flange, on GPIO5 and GPIO6. The order they close in
-says which way the drum turns. Because the drum empties as rode pays out, each
-pulse is a different length: a one-time calibration (marks on the rode every
-10 ft or so) gives a table of pulses to feet, and rode out is read from it.
+Rode counter (optional): two M12 Hall-effect sensors side by side on the drum
+winch, with 4 magnets on the drum's side plate, read through an optocoupler
+board on GPIO5 and GPIO6. The order they trigger in says which way the drum
+turns. Each pulse pays out a different length as the drum empties, so rode
+out comes from a model of the drum and the rode wound on it (set below), the
+same approach as Lone Star's own line counter. Optional calibration marks on
+the rode fine-tune it, and "Rope length" corrects for stretch.
 
 Shore alerts (optional): a Meshtastic radio on USB sends alarm messages to a
 second Meshtastic radio you carry ashore. No internet needed.
@@ -60,9 +62,19 @@ LOG_DIR = os.path.expanduser("~/bw-pi/logs")   # one wind log file per day
 PORT = 8080
 RELAY_PIN = 26             # GPIO26, physical pin 37 (GPIO17 belongs to the CAN HAT)
 BUTTON_PIN = 27            # GPIO27, physical pin 13
-RODE_PIN_A = 5             # GPIO5, physical pin 29: the reed switch a magnet reaches first when paying out
-RODE_PIN_B = 6             # GPIO6, physical pin 31: the second reed switch
-RODE_FT_PER_PULSE = 0.5    # rough guess used only until the rode is calibrated
+RODE_PIN_A = 5             # GPIO5, physical pin 29: the sensor a magnet reaches first when paying out
+RODE_PIN_B = 6             # GPIO6, physical pin 31: the second sensor
+RODE_MAGNETS = 4           # magnets on the drum side plate, evenly spaced
+# The drum: Lone Star GX3. Measure yours and put the numbers here (inches).
+DRUM_CORE_IN = 4.0         # diameter of the bare drum between the side plates (MEASURE)
+DRUM_WIDTH_IN = 7.0        # inside width between the side plates (MEASURE)
+DRUM_FLANGE_IN = 11.8      # side plate diameter (300 mm)
+# The rode, in the order it pays out (outermost on the drum first): name, feet, diameter in inches
+RODE = [("chain", 30.0, 0.375),     # 3/8 chain
+        ("nylon", 27.0, 0.375),     # 3/8 nylon
+        ("spectra", 800.0, 0.197)]  # 5 mm Spectra
+CHAIN_BULK = 2.6           # chain takes up about as much room as a rope this many times its size
+ROPE_PACKING = 1.0         # 1.0 = rope stacks square on the drum; lower if it packs tighter
 BOAT_LENGTH_FT = 25.0      # used by "Radius from rode"
 AUTO_DROP_FT = 10.0        # with Auto drop on, the anchor is set here when this much rode is out
 SETTINGS_FILE = os.path.expanduser("~/bw-pi/settings.json")
@@ -75,7 +87,7 @@ MAG_VARIATION = 16.0       # degrees, east positive; used only if no device on t
 SOURCE_SWITCH_S = 5        # use another device's GPS or heading if the current one goes quiet this long
 N2K_ADDRESS = 200          # preferred network address; moves to a free one if another device has it
 SEND_STALE_S = 60          # stop sending wind or weather if the WS3900 hasn't reported for this long
-VERSION = "bw-pi.py 13"
+VERSION = "bw-pi.py 14"
 MESH_PORT = None           # Meshtastic radio's port; None = find the RAK radio automatically
 MESH_REPEAT_MIN = 5        # repeat shore alerts this often while an alarm is still sounding
 MESH_STATUS_MIN = 60       # "all OK" message to shore this often; 0 turns it off
@@ -92,7 +104,7 @@ settings = {"wind_on": True, "gust": 15.0, "sustained": 10.0,
             "anchor": None, "radius": DEFAULT_RADIUS_FT,
             "compass_offset": 0.0, "n2k_send": True,
             "rode_count": 0, "rode_cal": [], "rode_calibrating": False,
-            "rode_reverse": False, "rode_auto_drop": True}
+            "rode_reverse": False, "rode_auto_drop": True, "rode_extra_ft": 0.0}
 # Live readings: not saved
 state = {"wind_kt": None, "gust_kt": None, "wind_dir": None, "wind_time": 0.0,
          "lat": None, "lon": None, "gps_time": 0.0, "distance_ft": None,
@@ -304,24 +316,77 @@ def set_anchor_here():
 
 
 # ---- Rode counter ----
+rode_table = []   # feet out after each pulse, from the drum model: rode_table[n] = feet at count n
+
+
+def build_rode_table():
+    """Unwind the modelled drum one pulse at a time, outermost rode first.
+    The rode wound on the drum fills its cross-section (width x radius) layer by layer;
+    each pulse pays out the angle between magnets times the radius of the outer layer."""
+    global rode_table
+    segs = [list(r) for r in RODE]
+    segs[-1][1] += settings["rode_extra_ft"]          # stretch correction goes on the innermost rope
+    area = lambda name, d: (CHAIN_BULK * d) ** 2 if name == "chain" else ROPE_PACKING * d * d
+    pieces = [(feet * 12.0, area(name, d), d) for name, feet, d in segs if feet > 0]   # inches, in^2 per inch
+    r0, width = DRUM_CORE_IN / 2, DRUM_WIDTH_IN
+    filled = sum(length * a for length, a, _ in pieces)
+    r2 = r0 * r0 + filled / (math.pi * width)           # outer radius squared, full drum
+    full_in = 2 * math.sqrt(r2)
+    state["rode_model_note"] = (
+        "full drum works out to %.1f in across but the side plates are %.1f in: check the drum "
+        "measurements near the top of bw-pi.py" % (full_in, DRUM_FLANGE_IN)) if full_in > DRUM_FLANGE_IN else None
+    step = 2 * math.pi / RODE_MAGNETS / 20               # 20 small steps per pulse
+    out, table, i, left = 0.0, [0.0], 0, pieces[0][0] if pieces else 0
+    while i < len(pieces):
+        for _ in range(20):
+            if i >= len(pieces):
+                break
+            length, a, d = pieces[i]
+            radius = max(math.sqrt(max(r2, r0 * r0)) - d / 2, r0)
+            dl = min(radius * step, left)
+            out += dl
+            left -= dl
+            r2 -= dl * a / (math.pi * width)
+            if left <= 1e-6:
+                i += 1
+                left = pieces[i][0] if i < len(pieces) else 0
+        table.append(out / 12.0)
+    rode_table = table
+
+
+def model_feet(count):
+    if not rode_table:
+        build_rode_table()
+    if count <= 0:   # overcount: past full, at the first pulse's length
+        return count * (rode_table[1] if len(rode_table) > 1 else 0.5)
+    if count >= len(rode_table):
+        return rode_table[-1]
+    return rode_table[count]
+
+
 def rode_feet(count=None):
-    """Feet of rode out for a pulse count, from the calibration table."""
+    """Feet of rode out: the drum model, fine-tuned by any calibration marks.
+    Negative means past full (overcount): the rode wound back on tighter than modelled."""
     count = settings["rode_count"] if count is None else count
-    cal = sorted(settings["rode_cal"])
-    if not cal:
-        return count * RODE_FT_PER_PULSE
-    pts = [(0, 0.0)] + [(c, f) for c, f in cal if c > 0]
-    if len(pts) == 1:
-        return count * RODE_FT_PER_PULSE
-    for (c0, f0), (c1, f1) in zip(pts, pts[1:]):
-        if count <= c1:
-            break
-    # inside the table: between the two marks; past the last mark: carry on at the last step's rate
-    return max(0.0, f0 + (count - c0) * (f1 - f0) / (c1 - c0))
+    feet = model_feet(count)
+    cal = sorted((c, f) for c, f in settings["rode_cal"] if c > 0 and model_feet(c) > 0)
+    if not cal or count <= 0:
+        return feet
+    ratios = [(c, f / model_feet(c)) for c, f in cal]   # how far the model was off at each mark
+    if count <= ratios[0][0]:
+        ratio = ratios[0][1]
+    elif count >= ratios[-1][0]:
+        ratio = ratios[-1][1]
+    else:
+        for (c0, r0), (c1, r1) in zip(ratios, ratios[1:]):
+            if count <= c1:
+                ratio = r0 + (count - c0) * (r1 - r0) / (c1 - c0)
+                break
+    return feet * ratio
 
 
 def on_rode(sensor, closed):
-    """A reed switch opened or closed. Called with the lock held.
+    """A rode sensor turned on or off. Called with the lock held.
     The two switches sit close enough that a magnet closes both at once in the middle of its pass,
     so a magnet going by while paying out reads A, A+B, B, then neither. A magnet that backs off
     before reaching B (A, then neither) doesn't count."""
@@ -352,7 +417,7 @@ def on_rode(sensor, closed):
 
 def rode_step(step, now):
     before = rode_feet()
-    settings["rode_count"] = max(0, settings["rode_count"] + step)
+    settings["rode_count"] += step
     after = rode_feet()
     if state["rode_time"]:
         dt = now - state["rode_time"]
@@ -369,8 +434,14 @@ def rode_step(step, now):
 def rode_command(action, value):
     """Rode counter buttons. Called with the lock held."""
     if action == "rode_zero":
+        over = rode_feet()
         settings["rode_count"] = 0
-        msg = "Rode set to 0 ft"
+        msg = "Reset to full" + (" (it read %.0f ft)" % over if abs(over) >= 1 else "")
+    elif action == "rode_extra":
+        settings["rode_extra_ft"] += float(value)
+        build_rode_table()
+        msg = "Rope length now %.0f ft (stretch correction %+.0f ft)" % (
+            RODE[-1][1] + settings["rode_extra_ft"], settings["rode_extra_ft"])
     elif action == "rode_cal_start":
         settings.update(rode_count=0, rode_cal=[], rode_calibrating=True)
         msg = "Calibrating from 0 ft. Pay out to each mark and tap Mark"
@@ -385,8 +456,8 @@ def rode_command(action, value):
         settings["rode_cal"] = sorted(cal)
         msg = "Mark %.0f ft saved (%d marks)" % (feet, len(cal))
     elif action == "rode_cal_done":
-        if len(settings["rode_cal"]) < 2:
-            return "Mark at least 2 points first"
+        if not settings["rode_cal"]:
+            return "Mark at least one point first"
         settings["rode_calibrating"] = False
         msg = "Rode calibrated with %d marks" % len(settings["rode_cal"])
     elif action == "rode_reverse":
@@ -633,12 +704,13 @@ def system_check():
         ["NMEA 2000", n2k_up and n2k_seen and n2k_age < 10, n2k_words],
         ["GPS", "gps" in sources and gps_age < GPS_STALE_S, gps_words],
         ["Heading", compass_age < HEADING_STALE_S, hdg_words],
-        ["Rode counter", len(settings["rode_cal"]) >= 2 and not settings["rode_calibrating"],
-         ("calibrating, %d marks so far" % len(settings["rode_cal"])) if settings["rode_calibrating"] else
-         ("calibrated with %d marks, %.0f ft out" % (len(settings["rode_cal"]), rode_feet()))
-         if len(settings["rode_cal"]) >= 2 else
-         ("not calibrated yet; %d switch changes seen" % state["rode_edges"]) if state["rode_edges"] else
-         "not calibrated yet (optional)"],
+        ["Rode counter", not settings["rode_calibrating"],
+         "%.0f ft out; sensors A %s, B %s; %d changes seen; %s" % (
+             rode_feet(), "on" if state["rode_switches"]["A"] else "off",
+             "on" if state["rode_switches"]["B"] else "off", state["rode_edges"],
+             ("calibrating, %d marks so far" % len(settings["rode_cal"])) if settings["rode_calibrating"] else
+             ("fine-tuned with %d marks" % len(settings["rode_cal"])) if settings["rode_cal"] else
+             "drum model only") + ("; " + state["rode_model_note"] if state.get("rode_model_note") else "")],
         ["Sending to plotter", (not settings["n2k_send"]) or (sent_ever and sent_age < 10 and not send_err),
          send_words(addr, sent_ever, sent_age, send_err, n2k_seen)],
         ["Battery sensor", batt_seen and batt_age < BATTERY_STALE_S, batt_words],
@@ -664,6 +736,7 @@ def status():
         d["batt_age"] = round(now - state["batt_time"]) if state["batt_time"] else None
         d["low_volts"] = LOW_VOLTS
         d["rode_ft"] = rode_feet()
+        d["rode_extra_ft"] = settings["rode_extra_ft"]
         d["rode_cal_n"] = len(settings["rode_cal"])
         d["rode_moving"] = state["rode_motion"] if now - state["rode_time"] < 3 else 0
     return d
@@ -1220,7 +1293,7 @@ table{width:100%;border-collapse:collapse}td{padding:6px;border-bottom:1px solid
 <div><span class="big" id="rode">--</span> ft out <span class="dim" id="rodeinfo"></span></div>
 <div class="row" style="margin-top:8px">
  <button onclick="cmd('radius_rode')">Radius from rode</button>
- <button onclick="if(confirm('Is the anchor fully up? This sets rode out to 0.'))cmd('rode_zero')">Zero (anchor up)</button>
+ <button onclick="if(confirm('Is the anchor fully up? This sets rode out to 0.'))cmd('rode_zero')">Reset to full</button>
 </div>
 <div id="battbox" style="display:none">
 <h2>Battery</h2>
@@ -1248,6 +1321,7 @@ table{width:100%;border-collapse:collapse}td{padding:6px;border-bottom:1px solid
 </div><div class="row" style="margin-top:8px">
  <button id="rodeauto" onclick="cmd('rode_auto')">Auto drop</button>
  <button onclick="if(confirm('Reverse which way the rode counts?'))cmd('rode_reverse')">Reverse rode count</button>
+ <button onclick="ask('rode_extra','Feet to add to the rope length for stretch, like 10 (or -5 to take off)')">Rope length</button>
 </div>
 <table id="check"></table>
 <script>
@@ -1290,7 +1364,7 @@ function load(){fetch('/json').then(r=>r.json()).then(d=>{
   'from NMEA 2000'+(d.compass_offset?', trim '+(d.compass_offset>0?'+':'')+Math.round(d.compass_offset)+'\\u00b0':'');
  document.getElementById('rode').textContent=f0(d.rode_ft);
  document.getElementById('rodeinfo').textContent=(d.rode_calibrating?'(CALIBRATING, '+d.rode_cal_n+' marks)':
-  d.rode_cal_n<2?'(not calibrated)':'')+(d.rode_moving>0?' paying out':d.rode_moving<0?' coming in':'');
+  d.rode_ft<-0.5?'(OVERCOUNT: past full)':'')+(d.rode_moving>0?' paying out':d.rode_moving<0?' coming in':'');
  document.getElementById('rodeauto').textContent='Auto drop: '+(d.rode_auto_drop?'on':'off');
  document.getElementById('rodeauto').className=d.rode_auto_drop?'on':'';
  battery(d);
