@@ -1,0 +1,76 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BoatWatch map</title>
+<link rel="stylesheet" href="/web/dash.css">
+<style>
+.fc{padding:0 12px 16px;display:grid;gap:14px}
+.fc .card{border-top:4px solid var(--grid);padding-top:8px}
+.fc .card.dl{border-top-color:var(--gust)}.fc .card.best{border-top-color:#5fd39a}.fc .card.mapc{border-top-color:#b48cf2}.fc .card.pt{border-top-color:var(--wind)}.fc .card.zn{border-top-color:var(--hov)}
+.fc .ctl{margin:0}
+.age{font-size:clamp(20px,5vw,26px);font-weight:600}
+.age.old{color:var(--hov)}.age.none{color:var(--mute)}
+.prog{font-size:14px;color:var(--mute);white-space:pre-line;min-height:1.4em}
+.prog .bad{color:var(--alarm)}
+.mapbox{position:relative;width:100%;aspect-ratio:4/3;max-height:70vh;background:#0b1118;border-radius:8px;overflow:hidden;touch-action:none}
+.mapbox svg{position:absolute;inset:0;width:100%;height:100%}
+.land{fill:#243142;stroke:#5d6e82;fill-rule:evenodd}
+.town{fill:var(--mute)}.townl{fill:var(--mute);font-size:11px}
+.pin circle{fill:var(--gust);stroke:#0b1118}.pin.sel circle{fill:var(--hov)}
+.pin text{fill:#fff;font-weight:700;text-anchor:middle;dominant-baseline:central}
+.has-sat .land{fill-opacity:0;stroke:#fff;stroke-opacity:.35}.has-sat.deep .land{stroke-opacity:0}.has-sat .townl{fill:#fff;paint-order:stroke;stroke:#0b1118;stroke-width:.25em}
+.st{display:flex;gap:8px;align-items:center;padding:6px 2px;border-top:1px solid var(--grid)}.st label{flex:1;font-size:14px}.st input[type=checkbox]{width:22px!important;min-height:22px!important;height:22px}
+.days{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}.days div{background:#0f1620;border-radius:8px;padding:8px 10px}.days span{color:var(--mute);font-size:12px;display:block}.days b{font-size:15px}
+.scroll{overflow-x:auto}td button.use{min-height:36px!important;padding:0 10px!important;font-size:14px!important;text-align:left}
+.boat{fill:#5fd39a;stroke:#0b1118}
+.hint{font-size:13px;color:var(--mute);margin:6px 2px}
+.plist{display:grid;gap:6px;margin:8px 0}
+.prow{display:flex;gap:6px;align-items:center}
+.prow .num{width:28px;height:28px;border-radius:14px;background:var(--gust);color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none}
+.prow.sel .num{background:var(--hov);color:#0b1118}
+.prow input{flex:1;width:auto}
+.prow .pos{font-size:12px;color:var(--mute);font-family:ui-monospace,Menlo,monospace;white-space:nowrap}
+table.t{width:100%;border-collapse:collapse;font-size:14px}
+table.t th,table.t td{padding:6px 4px;border-top:1px solid var(--grid);text-align:right;white-space:nowrap}
+table.t th:first-child,table.t td:first-child{text-align:left;white-space:normal}
+table.t th{color:var(--mute);font-weight:600;font-size:12px}
+table.t tr.win td{color:#5fd39a;font-weight:600}
+.bestname{font-size:clamp(20px,5vw,26px);font-weight:700}
+.note{font-size:13px;color:var(--mute);margin:6px 2px}
+.ts.big{height:200px}
+.xh{stroke:var(--ink);stroke-width:1;opacity:.6}
+.tip{font-size:13px;margin:4px 2px 0;min-height:1.4em}
+pre.ztext{white-space:pre-wrap;font:13px/1.45 ui-monospace,Menlo,monospace;background:#0f1620;border-radius:8px;padding:10px;margin:6px 0;max-height:60vh;overflow:auto}
+select.msel{font-size:16px;padding:8px 10px;border-radius:8px;background:var(--bg);color:var(--ink);border:1px solid var(--grid);min-height:44px}
+.fc .card.im{border-top-color:#5fd39a}.mapbox.tall{aspect-ratio:auto;height:max(320px,calc(100vh - 250px));height:max(320px,calc(100dvh - 250px));max-height:none}.st span input{margin-bottom:4px}
+</style></head><body>
+<nav class="tabs"><a href="/">BoatWatch</a><a href="/forecast">Forecasts</a><a href="/map" class="on">Map</a><a href="/help">Guide</a><a href="/setup" class="menu" aria-label="Setup and tools" title="Setup and tools"><i></i><i></i><i></i></a></nav>
+<div class="fc">
+<section class="card mapc ctl">
+ <div class="row" style="align-items:center;margin-top:0"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">−</button><button id="zSat">Satellite</button><button id="zSound">All</button><button id="bBoat">Boat</button></div>
+ <div class="mapbox tall" id="mapbox"><div class="sat" id="fsat"></div><svg id="map"></svg></div>
+ <div class="hint">Green squares are saved. Tap one to go to it. <span id="satHint"></span></div>
+</section>
+
+<section class="card im ctl" id="imCard" hidden>
+ <h1 class="gh">Saved areas</h1>
+ <div class="note">Move the map so the yellow square covers an anchorage, then save it while you have service. It shows here and behind the swing track with no service.</div>
+ <div class="row" style="align-items:center"><input id="imName" placeholder="name, like Olsen Bay" style="width:190px" aria-label="Name"><select id="imSize" class="msel" aria-label="Size"></select><select id="imFine" class="msel" aria-label="Detail"><option value="0">Standard detail</option><option value="1">Finest detail (4x space)</option></select><button id="bImg">Save this area</button><button id="bImgStop" class="stop" hidden>Stop</button></div>
+ <div class="note" id="imEst"></div>
+ <div class="prog" id="imProg" aria-live="polite"></div>
+ <div id="imList"></div>
+ <div id="imTools" hidden>
+  <div class="note" id="imTotal"></div>
+  <div class="row" style="align-items:center"><button id="bClean">Clean up old areas</button><select id="imAge" class="msel" aria-label="Age"><option value="90">not used in 3 months</option><option value="180" selected>not used in 6 months</option><option value="365">not used in a year</option></select></div>
+  <div class="note">Cleanup shows you the list first and never touches areas marked Keep. Nothing is removed on its own, so an anchorage won't disappear before a trip.</div>
+ </div>
+ <div class="note" id="imCredit"></div>
+</section>
+
+<p class="note" style="margin:0 4px">Shoreline from GSHHG, about 150 m detail. Satellite imagery © 2020 Maxar, Alaska Geospatial Office, USGS. Not for navigation.</p>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/web/pws-map.js"></script>
+<script src="/web/imagery.js"></script>
+<script src="/web/common.js"></script>
+<script src="/web/map.js"></script>
+</body></html>

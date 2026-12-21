@@ -17,6 +17,10 @@
 .town{fill:var(--mute)}.townl{fill:var(--mute);font-size:11px}
 .pin circle{fill:var(--gust);stroke:#0b1118}.pin.sel circle{fill:var(--hov)}
 .pin text{fill:#fff;font-weight:700;text-anchor:middle;dominant-baseline:central}
+.has-sat .land{fill-opacity:0;stroke:#fff;stroke-opacity:.35}.has-sat.deep .land{stroke-opacity:0}.has-sat .townl{fill:#fff;paint-order:stroke;stroke:#0b1118;stroke-width:.25em}
+.st{display:flex;gap:8px;align-items:center;padding:6px 2px;border-top:1px solid var(--grid)}.st label{flex:1;font-size:14px}.st input[type=checkbox]{width:22px!important;min-height:22px!important;height:22px}
+.days{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}.days div{background:#0f1620;border-radius:8px;padding:8px 10px}.days span{color:var(--mute);font-size:12px;display:block}.days b{font-size:15px}
+.scroll{overflow-x:auto}td button.use{min-height:36px!important;padding:0 10px!important;font-size:14px!important;text-align:left}
 .boat{fill:#5fd39a;stroke:#0b1118}
 .hint{font-size:13px;color:var(--mute);margin:6px 2px}
 .plist{display:grid;gap:6px;margin:8px 0}
@@ -38,7 +42,7 @@ table.t tr.win td{color:#5fd39a;font-weight:600}
 pre.ztext{white-space:pre-wrap;font:13px/1.45 ui-monospace,Menlo,monospace;background:#0f1620;border-radius:8px;padding:10px;margin:6px 0;max-height:60vh;overflow:auto}
 select.msel{font-size:16px;padding:8px 10px;border-radius:8px;background:var(--bg);color:var(--ink);border:1px solid var(--grid);min-height:44px}
 </style></head><body>
-<nav class="tabs"><a href="/">BoatWatch</a><a href="/forecast" class="on">Forecasts</a></nav>
+<nav class="tabs"><a href="/">BoatWatch</a><a href="/forecast" class="on">Forecasts</a><a href="/map">Map</a><a href="/help">Guide</a><a href="/setup" class="menu" aria-label="Setup and tools" title="Setup and tools"><i></i><i></i><i></i></a></nav>
 <div class="fc">
 
 <section class="card dl ctl">
@@ -51,26 +55,16 @@ select.msel{font-size:16px;padding:8px 10px;border-radius:8px;background:var(--b
 
 <section class="card best ctl">
  <h1 class="gh">Model for the next 3 days</h1>
- <div id="bestBox"><div class="note">Picked by comparing what each model forecast for the last few days with what your Ecowitt measured. Done with each download.</div></div>
+ <div id="bestBox"><div class="note">Picked by comparing what each model forecast over the last 7 days with what the buoys and weather stations measured. Done with each download.</div></div>
 </section>
 
 <section class="card mapc ctl">
  <h1 class="gh">Points</h1>
- <div class="row" style="align-items:center"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">−</button><button id="zSound">Whole sound</button><button id="zGulf">Gulf</button><button id="bBoat">Add boat position</button></div>
- <div class="mapbox" id="mapbox"><svg id="map"></svg></div>
- <div class="hint">Tap the water to add a point. Drag to move the map. Up to 12 points.</div>
+ <div class="row" style="align-items:center"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">−</button><button id="zSat">Satellite</button><button id="zSound">Whole sound</button><button id="zGulf">Gulf</button><button id="bBoat">Add boat position</button></div>
+ <div class="mapbox" id="mapbox"><div class="sat" id="fsat"></div><svg id="map"></svg></div>
+ <div class="hint">Tap the water to add a point. Drag to move the map, pinch or + to zoom. Up to 12 points. <span id="satHint"></span> Save imagery for offline use on the <a href="/map" style="color:#7cc4ff">Map</a> tab.</div>
  <div class="plist" id="plist"></div>
  <div class="ctlmsg" aria-live="polite"></div>
-</section>
-
-<section class="card im ctl" id="imCard" hidden>
- <h1 class="gh">Satellite imagery</h1>
- <div class="note">Saves the State of Alaska's imagery around an anchorage, to show behind the swing track with no service. Pick a point from the map above, or the boat.</div>
- <div class="row" style="align-items:center"><select id="imWhere" class="msel" aria-label="Where"></select><select id="imSize" class="msel" aria-label="Size"></select><button id="bImg">Save this area</button><button id="bImgStop" class="stop" hidden>Stop</button></div>
- <div class="note" id="imEst"></div>
- <div class="prog" id="imProg" aria-live="polite"></div>
- <div id="imList"></div>
- <div class="note" id="imCredit"></div>
 </section>
 
 <section class="card pt ctl" id="ptCard" hidden>
@@ -103,5 +97,7 @@ select.msel{font-size:16px;padding:8px 10px;border-radius:8px;background:var(--b
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="/web/pws-map.js"></script>
+<script src="/web/imagery.js"></script>
+<script src="/web/common.js"></script>
 <script src="/web/forecast.js"></script>
 </body></html>

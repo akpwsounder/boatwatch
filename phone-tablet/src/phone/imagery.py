@@ -14,6 +14,9 @@ SOURCE = "https://geoportal.alaska.gov/arcgis/rest/services/ahri_2020_rgb_cache/
 CREDIT = "Imagery © 2020 Maxar, Alaska Geospatial Office, USGS"
 FOLDER = os.path.expanduser("~/bw-imagery")
 ZOOMS = (14, 15, 16, 17, 18)   # about 15 ft per pixel down to 1 ft; the service has nothing finer here
+STANDARD = 17                  # 2 ft per pixel, about the detail of the 50 cm photos. Level 18 (1 ft) looks a
+                               # little smoother close in but takes 4 times the space.
+KEEP_FREE = 200_000_000        # never fill the last 200 MB of storage
 SIZES_NM = (1, 2, 4)           # widths offered, nautical miles across
 WORKERS = 2                    # downloads at a time: easy on the state's server
 TRIES = 3
@@ -24,6 +27,7 @@ AGENT = "BoatWatch (non-commercial anchor alarm; github.com/akpwsounder/boatwatc
 _lock = threading.RLock()
 _job = {"state": "idle"}
 _cancel = threading.Event()
+_total = [None]                # bytes of imagery on the device, worked out when something changes
 
 
 def _areas_file():
@@ -71,15 +75,59 @@ def box(lat, lon, nm):
     return lat - d, lon - e, lat + d, lon + e
 
 
-def plan(bounds):
+def plan(bounds, maxz=ZOOMS[-1]):
     """Every tile (z, x, y) needed for an area, coarse ones first."""
     s, w, n, e = bounds
     out = []
     for z in ZOOMS:
+        if z > maxz:
+            break
         x0, y0 = tile_at(n, w, z)
         x1, y1 = tile_at(s, e, z)
         out += [(z, x, y) for y in range(y0, y1 + 1) for x in range(x0, x1 + 1)]
     return out
+
+
+def _area_tiles(a):
+    return plan(a["bounds"], a.get("maxz", ZOOMS[-1]))
+
+
+def _walk():
+    """Every tile file on the device: ((z, x, y), path)."""
+    for z in ZOOMS:
+        for folder, _, names in os.walk(os.path.join(FOLDER, str(z))):
+            x = os.path.basename(folder)
+            for n in names:
+                p = os.path.join(folder, n)
+                yield ((z, int(x), int(n)) if n.isdigit() and x.isdigit() else None), p
+
+
+def _prune():
+    """Delete every tile no saved area needs (areas next to each other share tiles)."""
+    keep = {t for a in areas() for t in _area_tiles(a)}
+    for t, p in list(_walk()):
+        if t not in keep:
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+    _total[0] = None
+
+
+def _size(tiles):
+    n = 0
+    for t in tiles:
+        try:
+            n += os.path.getsize(_path(*t))
+        except OSError:
+            pass
+    return n
+
+
+def total_bytes():
+    if _total[0] is None:
+        _total[0] = sum(os.path.getsize(p) for _, p in list(_walk()) if os.path.exists(p))
+    return _total[0]
 
 
 def _path(z, x, y):
@@ -192,9 +240,8 @@ def _fetch_all(job, tiles):
         t.join()
 
 
-def _run(job, bounds):
+def _run(job, tiles):
     try:
-        tiles = plan(bounds)
         _fetch_all(job, tiles)
         got = sum(1 for t in tiles if os.path.exists(_path(*t)))
         size = sum(os.path.getsize(_path(*t)) for t in tiles if os.path.exists(_path(*t)))
@@ -214,22 +261,23 @@ def _run(job, bounds):
             msg, state = "%d tiles didn't download. Tap Finish to try them again." % (len(tiles) - got), "error"
     except Exception as e:      # never leave the job looking like it's still running
         msg, state = "Stopped: %s" % e, "error"
+    _total[0] = None
     with _lock:
         job.update(state=state, msg=msg)
 
 
 def _begin(area):
     global _job
-    bounds = area["bounds"]
-    total = len(plan(bounds))
+    tiles = _area_tiles(area)
+    total = len(tiles)
     os.makedirs(FOLDER, exist_ok=True)
-    need = total * GUESS_BYTES * 2 + 200_000_000
+    need = total * GUESS_BYTES * 2 + KEEP_FREE
     if shutil.disk_usage(FOLDER).free < need:
         return "Not enough free storage: needs about %d MB free." % (need // 1_000_000)
     _cancel.clear()
     _job = {"state": "running", "id": area["id"], "name": area["name"], "total": total,
             "done": 0, "failed": 0, "bytes": 0, "msg": ""}
-    threading.Thread(target=_run, args=(_job, bounds), daemon=True).start()
+    threading.Thread(target=_run, args=(_job, tiles), daemon=True).start()
     return "Saving imagery for %s" % area["name"]
 
 
@@ -249,33 +297,78 @@ def command(f):
             area = {"id": "a%x" % int(time.time() * 1000), "name": str(f.get("name") or "Anchorage")[:40],
                     "lat": lat, "lon": lon, "nm": nm, "bounds": [round(v, 6) for v in box(lat, lon, nm)],
                     "got": 0, "bytes": 0, "complete": False, "saved": int(time.time())}
-            area["tiles"] = len(plan(area["bounds"]))
+            area["maxz"] = ZOOMS[-1] if f.get("fine") == "1" else STANDARD
+            area["tiles"] = len(_area_tiles(area))
             msg = _begin(area)
             if _job.get("id") == area["id"]:
                 _write_areas(areas() + [area])
             return msg
+        if a == "cleanup":          # areas not saved or used at anchor for this many days, except kept ones
+            old = stale(int(f["days"]))
+            ids = set(f.get("ids", "").split(","))      # only the ones the page listed when it asked
+            gone = [x for x in old if x["id"] in ids]
+            _write_areas([x for x in areas() if x["id"] not in {g["id"] for g in gone}])
+            before = total_bytes()
+            _prune()
+            return "Removed %d area%s, %d MB freed" % (len(gone), "" if len(gone) == 1 else "s", (before - total_bytes()) / 1e6)
         area = next((x for x in areas() if x["id"] == f.get("id")), None)
         if not area:
             return "That area is already gone"
         if a == "finish":
             return _begin(area)
+        if a == "rename":
+            name = f.get("name", "").strip()[:40]
+            if name:
+                _update_area(area["id"], name=name)
+            return "Renamed to %s" % name if name else "Type a name first"
+        if a == "keep":
+            _update_area(area["id"], keep=not area.get("keep"))
+            return "%s %s" % (area["name"], "can be cleaned up" if area.get("keep") else "is kept: cleanup skips it")
+        if a == "slim":
+            _update_area(area["id"], maxz=STANDARD)
+            _prune()
+            area["maxz"] = STANDARD
+            tiles = _area_tiles(area)
+            got = sum(1 for t in tiles if os.path.exists(_path(*t)))
+            size = _size(tiles)
+            _update_area(area["id"], tiles=len(tiles), got=got, complete=got == len(tiles), bytes=size)
+            return "%s is now %d MB (was %d MB)" % (area["name"], size / 1e6, area["bytes"] / 1e6)
         if a == "delete":
-            rest = [x for x in areas() if x["id"] != area["id"]]
-            keep = {t for x in rest for t in plan(x["bounds"])}   # shared with an area next to it
-            for t in plan(area["bounds"]):
-                if t not in keep:
-                    try:
-                        os.remove(_path(*t))
-                    except OSError:
-                        pass
-            _write_areas(rest)
+            _write_areas([x for x in areas() if x["id"] != area["id"]])
+            _prune()
             return "Removed %s" % area["name"]
     return "Unknown action"
 
 
+def _last(a):
+    """When an area last mattered: saved, or the boat anchored in it."""
+    return max(a.get("saved", 0), a.get("used", 0))
+
+
+def stale(days):
+    cut = time.time() - days * 86400
+    return [a for a in areas() if not a.get("keep") and _last(a) < cut]
+
+
+def mark_used(lat, lon):
+    """The dashboard is showing the anchor here: note the date on the areas covering it."""
+    now = int(time.time())
+    with _lock:
+        for a in areas():
+            s, w, n, e = a["bounds"]
+            if s <= lat <= n and w <= lon <= e and now - a.get("used", 0) > 86400:
+                _update_area(a["id"], used=now)
+
+
 def listing():
+    try:
+        free = shutil.disk_usage(FOLDER if os.path.isdir(FOLDER) else os.path.expanduser("~")).free
+    except OSError:
+        free = None
     with _lock:
         return {"areas": areas(), "job": dict(_job), "zooms": [ZOOMS[0], ZOOMS[-1]], "sizes": SIZES_NM,
+                "standard": STANDARD, "total": total_bytes() if _job["state"] != "running" else None, "free": free,
+                "source": SOURCE.replace("%d", "{z}", 1).replace("%d", "{y}", 1).replace("%d", "{x}", 1),
                 "tile_bytes": GUESS_BYTES, "credit": CREDIT}
 
 
@@ -287,7 +380,13 @@ def web_get(path):
         if b:
             return 200, b, _kind(b) or "application/octet-stream", "max-age=604800"
         return 404, b"", "text/plain", "no-store"
+    path, _, query = path.partition("?")
     if path == "/img/areas":
+        q = urllib.parse.parse_qs(query)
+        try:
+            mark_used(float(q["lat"][0]), float(q["lon"][0]))
+        except (KeyError, ValueError, OSError):
+            pass
         return 200, json.dumps(listing()).encode(), "application/json", "no-store"
     return 404, b"", "text/plain", "no-store"
 

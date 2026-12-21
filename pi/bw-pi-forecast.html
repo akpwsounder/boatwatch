@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- BoatWatch Pi Forecasts tab, built by build/build.py from phone-tablet/src/phone/web/forecast.html, version 2026-12-21b --><html lang="en"><head><meta charset="utf-8">
+<!-- BoatWatch Pi, built by build/build.py from phone-tablet/src/phone/web/forecast.html, version 2026-12-21c --><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BoatWatch forecasts</title>
 <style>
@@ -76,6 +76,9 @@ svg text{fill:var(--mute);font-size:11px}
 .tabs{display:flex;gap:6px;margin:8px 12px 0}
 .tabs a{flex:1;text-align:center;min-height:44px;line-height:44px;border-radius:10px 10px 0 0;background:#0f1620;color:var(--mute);text-decoration:none;font-weight:600}
 .tabs a.on{background:var(--panel);color:var(--ink);border-top:3px solid var(--gust)}
+.tabs{gap:4px}.tabs a{font-size:15px;white-space:nowrap}.tabs a.menu{flex:0 0 46px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px}
+.tabs .menu i{display:block;width:20px;height:2.5px;border-radius:2px;background:currentColor}
+body.setup main>section:not(.g-tools),body.setup .toprow,body:not(.setup) .g-tools{display:none}
 </style>
 <style>
 .fc{padding:0 12px 16px;display:grid;gap:14px}
@@ -92,6 +95,10 @@ svg text{fill:var(--mute);font-size:11px}
 .town{fill:var(--mute)}.townl{fill:var(--mute);font-size:11px}
 .pin circle{fill:var(--gust);stroke:#0b1118}.pin.sel circle{fill:var(--hov)}
 .pin text{fill:#fff;font-weight:700;text-anchor:middle;dominant-baseline:central}
+.has-sat .land{fill-opacity:0;stroke:#fff;stroke-opacity:.35}.has-sat.deep .land{stroke-opacity:0}.has-sat .townl{fill:#fff;paint-order:stroke;stroke:#0b1118;stroke-width:.25em}
+.st{display:flex;gap:8px;align-items:center;padding:6px 2px;border-top:1px solid var(--grid)}.st label{flex:1;font-size:14px}.st input[type=checkbox]{width:22px!important;min-height:22px!important;height:22px}
+.days{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}.days div{background:#0f1620;border-radius:8px;padding:8px 10px}.days span{color:var(--mute);font-size:12px;display:block}.days b{font-size:15px}
+.scroll{overflow-x:auto}td button.use{min-height:36px!important;padding:0 10px!important;font-size:14px!important;text-align:left}
 .boat{fill:#5fd39a;stroke:#0b1118}
 .hint{font-size:13px;color:var(--mute);margin:6px 2px}
 .plist{display:grid;gap:6px;margin:8px 0}
@@ -113,7 +120,7 @@ table.t tr.win td{color:#5fd39a;font-weight:600}
 pre.ztext{white-space:pre-wrap;font:13px/1.45 ui-monospace,Menlo,monospace;background:#0f1620;border-radius:8px;padding:10px;margin:6px 0;max-height:60vh;overflow:auto}
 select.msel{font-size:16px;padding:8px 10px;border-radius:8px;background:var(--bg);color:var(--ink);border:1px solid var(--grid);min-height:44px}
 </style></head><body>
-<nav class="tabs"><a href="/">BoatWatch Pi</a><a href="/forecast" class="on">Forecasts</a></nav>
+<nav class="tabs"><a href="/">BoatWatch Pi</a><a href="/forecast" class="on">Forecasts</a><a href="/map">Map</a><a href="/setup" class="menu" aria-label="Setup and tools" title="Setup and tools"><i></i><i></i><i></i></a></nav>
 <div class="fc">
 
 <section class="card dl ctl">
@@ -126,26 +133,16 @@ select.msel{font-size:16px;padding:8px 10px;border-radius:8px;background:var(--b
 
 <section class="card best ctl">
  <h1 class="gh">Model for the next 3 days</h1>
- <div id="bestBox"><div class="note">Picked by comparing what each model forecast for the last few days with what your Ecowitt measured. Done with each download.</div></div>
+ <div id="bestBox"><div class="note">Picked by comparing what each model forecast over the last 7 days with what the buoys and weather stations measured. Done with each download.</div></div>
 </section>
 
 <section class="card mapc ctl">
  <h1 class="gh">Points</h1>
- <div class="row" style="align-items:center"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">−</button><button id="zSound">Whole sound</button><button id="zGulf">Gulf</button><button id="bBoat">Add boat position</button></div>
- <div class="mapbox" id="mapbox"><svg id="map"></svg></div>
- <div class="hint">Tap the water to add a point. Drag to move the map. Up to 12 points.</div>
+ <div class="row" style="align-items:center"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">−</button><button id="zSat">Satellite</button><button id="zSound">Whole sound</button><button id="zGulf">Gulf</button><button id="bBoat">Add boat position</button></div>
+ <div class="mapbox" id="mapbox"><div class="sat" id="fsat"></div><svg id="map"></svg></div>
+ <div class="hint">Tap the water to add a point. Drag to move the map, pinch or + to zoom. Up to 12 points. <span id="satHint"></span> Save imagery for offline use on the <a href="/map" style="color:#7cc4ff">Map</a> tab.</div>
  <div class="plist" id="plist"></div>
  <div class="ctlmsg" aria-live="polite"></div>
-</section>
-
-<section class="card im ctl" id="imCard" hidden>
- <h1 class="gh">Satellite imagery</h1>
- <div class="note">Saves the State of Alaska's imagery around an anchorage, to show behind the swing track with no service. Pick a point from the map above, or the boat.</div>
- <div class="row" style="align-items:center"><select id="imWhere" class="msel" aria-label="Where"></select><select id="imSize" class="msel" aria-label="Size"></select><button id="bImg">Save this area</button><button id="bImgStop" class="stop" hidden>Stop</button></div>
- <div class="note" id="imEst"></div>
- <div class="prog" id="imProg" aria-live="polite"></div>
- <div id="imList"></div>
- <div class="note" id="imCredit"></div>
 </section>
 
 <section class="card pt ctl" id="ptCard" hidden>
@@ -184,43 +181,84 @@ window.PWS_MAP = {"S":58.8,"N":61.4,"W":-151.4,"E":-144.2,"lat0":60.2,"w":214.69
 
 </script>
 <script>
-// BoatWatch Forecasts tab.
-// While there's service, the page downloads model forecasts (Open-Meteo), wave forecasts,
-// NWS point forecasts and NWS marine zone forecasts straight from the internet, then sends
-// them to the boat device (phone or BoatWatch Pi) to keep. With no service it shows what the
-// device kept. The device answers /fc/data (what it kept), /fc/save (keep this) and
-// /fc/obs (hourly Ecowitt readings, used to score the models).
+// Saved satellite imagery behind a map. Used by the dashboard's swing track (phone and Pi).
+// Tiles are <img> elements in their own layer, moved rather than remade on each redraw, so
+// they don't flicker every time new readings come in.
+window.BWImagery = (function () {
+  let info = { areas: [], zooms: [14, 18], credit: '' };
+  const lonOf = (x, z) => x / 2 ** z * 360 - 180;
+  const latOf = (y, z) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / 2 ** z))) * 180 / Math.PI;
+  const colOf = (lon, z) => (lon + 180) / 360 * 2 ** z;
+  const rowOf = (lat, z) => (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * 2 ** z;
+  // at: [lat, lon] of the anchor, so the device can note which saved areas are in use
+  async function load(at) {
+    try {
+      const r = await fetch('/img/areas' + (at ? '?lat=' + at[0] + '&lon=' + at[1] : ''), { cache: 'no-store' });
+      if (r.ok) info = await r.json();
+    } catch (e) {}
+    return info;
+  }
+  const covers = (lat, lon) => info.areas.some(a => a.got > 0 && a.bytes > 0
+    && lat >= a.bounds[0] && lat <= a.bounds[2] && lon >= a.bounds[1] && lon <= a.bounds[3]);
+  // view: {s, w, n, e} in degrees, X(lon) and Y(lat) give screen pixels, wide is the width in pixels.
+  // live: where nothing is saved, show the state's imagery straight from its server (needs service).
+  function draw(layer, view, live) {
+    const have = layer._tiles = layer._tiles || new Map(), want = new Set();
+    live = live && info.source;
+    if (view) {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const exact = Math.log2(view.wide * dpr / 256 * 360 / (view.e - view.w));
+      const z = Math.max(live ? 8 : info.zooms[0], Math.min(info.zooms[1], Math.round(exact)));
+      const near = info.areas.filter(a => view.s < a.bounds[2] && view.n > a.bounds[0] && view.w < a.bounds[3] && view.e > a.bounds[1]);
+      const top = Math.max(0, ...near.map(a => a.maxz || info.zooms[1]));   // finest level saved around here
+      // coarser sets underneath fill in while the sharp one loads, or where it's missing
+      for (const q of new Set([z - 2, Math.min(z, top || z), z])) {
+        if (q < (live ? 8 : info.zooms[0])) continue;
+        const x0 = Math.floor(colOf(view.w, q)), x1 = Math.floor(colOf(view.e, q));
+        const y0 = Math.floor(rowOf(view.n, q)), y1 = Math.floor(rowOf(view.s, q));
+        if ((x1 - x0 + 1) * (y1 - y0 + 1) > 150) continue;
+        for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+          const w = lonOf(x, q), e = lonOf(x + 1, q), n = latOf(y, q), s = latOf(y + 1, q);
+          const saved = q >= info.zooms[0] && near.some(a => q <= (a.maxz || info.zooms[1]) && (a.complete || !live)
+            && s < a.bounds[2] && n > a.bounds[0] && w < a.bounds[3] && e > a.bounds[1]);
+          if (!saved && !live) continue;
+          const key = q + '/' + x + '/' + y; want.add(key);
+          let im = have.get(key);
+          if (!im) {
+            im = new Image(); im.alt = ''; im.draggable = false;
+            im.onload = () => { im.style.visibility = 'visible'; layer.parentNode.classList.add('has-sat'); };
+            im.style.visibility = 'hidden';
+            im.src = saved ? '/img/t/' + key : info.source.replace('{z}', q).replace('{y}', y).replace('{x}', x);
+            have.set(key, im); layer.appendChild(im);
+          }
+          im.style.zIndex = q === z ? 3 : q === z - 2 ? 1 : 2;
+          const l = view.X(w), t = view.Y(n);
+          im.style.left = l + 'px'; im.style.top = t + 'px';
+          im.style.width = (view.X(e) - l + 0.6) + 'px'; im.style.height = (view.Y(s) - t + 0.6) + 'px';   // overlap hides seams
+        }
+      }
+    }
+    for (const [k, im] of have) if (!want.has(k)) { im.remove(); have.delete(k); }
+    if (!have.size) layer.parentNode.classList.remove('has-sat');
+  }
+  return { load, covers, draw, get credit() { return info.credit; } };
+})();
+
+</script>
+<script>
+// Shared by the Forecasts and Map tabs: small helpers and the map of the sound (shoreline, satellite
+// imagery, points, boat). Each page's own script sets PAGE.tap (what a tap does) and PAGE.extra
+// (more to draw), then calls mapInput().
 'use strict';
 const $ = id => document.getElementById(id);
-const OM = 'https://api.open-meteo.com/v1/forecast';
-const OM_MARINE = 'https://marine-api.open-meteo.com/v1/marine';
-const OM_PAST = 'https://previous-runs-api.open-meteo.com/v1/forecast';
-const NWS = 'https://api.weather.gov';
-// Models that cover Prince William Sound. Order is only the order they're listed in.
-const MODELS = [
-  ['ecmwf_ifs', 'ECMWF IFS 9 km'],
-  ['ecmwf_aifs025_single', 'ECMWF AIFS (AI)'],
-  ['gfs_global', 'GFS (NOAA)'],
-  ['ncep_rrfs_north_america', 'RRFS 3 km (NOAA)'],
-  ['icon_global', 'ICON (Germany)'],
-  ['gem_regional', 'GEM Regional (Canada)'],
-  ['ukmo_global_deterministic_10km', 'UK Met Office'],
-];
-const MNAME = Object.fromEntries(MODELS);
-const DEFAULT_MODEL = 'ecmwf_ifs';
-const DEFAULT_ZONES = [711, 712, 715, 716, 720, 721, 722, 723, 724, 725, 726];
-const CWF_OFFICES = ['AER', 'ALU'];   // Coastal Waters Forecasts from Anchorage
-const MAX_POINTS = 12;
-const HOURS = 72;                     // the 3-day window
-const MIN_SCORE_HOURS = 24;           // hours of readings needed before a model is picked
-const KMH_TO_KT = 1 / 1.852, M_TO_FT = 3.28084;
-const C_MAIN = '#338ced', C_NWS = '#e76624';
+const PAGE = { view: 'bwFcView' };   // view: where this page remembers its map position
 const TOWNS = [['Whittier', 60.773, -148.683], ['Valdez', 61.131, -146.348], ['Cordova', 60.543, -145.757],
   ['Seward', 60.104, -149.442], ['Chenega', 60.066, -148.012], ['Tatitlek', 60.865, -146.678]];
 
-let B = {};            // everything kept on the device
-let SEL = null;        // selected point id
-let VAR = 'ws';        // ws (wind) or wg (gusts) on the wind chart
+let B = { points: [] };   // everything the Forecasts tab keeps on the device
+let SEL = null;           // selected point id
+let HERE = null;          // the boat
+let IMG = { areas: [], job: { state: 'idle' }, sizes: [], tile_bytes: 15000, zooms: [14, 18], standard: 17, credit: '' };
 let H24 = false;
 try { H24 = localStorage.getItem('bwClock') === '24'; } catch (e) {}
 
@@ -271,6 +309,162 @@ async function getJSON(url, opts = {}) {
     throw e;
   } finally { clearTimeout(timer); }
 }
+
+// ---------------------------------------------------------------- the map
+const MAP = window.PWS_MAP;
+const KX = Math.cos(MAP.lat0 * Math.PI / 180);
+const proj = (lat, lon) => [(lon - MAP.W) * KX * 60, (MAP.N - lat) * 60];
+const unproj = (x, y) => [MAP.N - y / 60, x / (KX * 60) + MAP.W];
+const VIEWS = { sound: [59.72, 61.25, -148.95, -145.45], gulf: [MAP.S, MAP.N, MAP.W, MAP.E] };
+let VB = null;   // [x, y, w, h] in nautical miles
+let FSAT = true;
+try { FSAT = localStorage.getItem('bwFcSat') !== '0'; } catch (e) {}
+
+function fitView(name) {
+  const [s, n, w, e] = VIEWS[name];
+  const [x0, y0] = proj(n, w), [x1, y1] = proj(s, e);
+  const box = $('mapbox').getBoundingClientRect(), asp = box.height / box.width || 0.75;
+  let vw = x1 - x0, vh = y1 - y0;
+  if (vh / vw > asp) vw = vh / asp; else vh = vw * asp;
+  VB = [(x0 + x1) / 2 - vw / 2, (y0 + y1) / 2 - vh / 2, vw, vh];
+  saveView(); drawMap();
+}
+function goTo(b) {   // fit [south, west, north, east] with a little room around it
+  VIEWS.go = [b[0], b[2], b[1], b[3]]; fitView('go'); zoom(1.08);
+}
+function zoom(f, cx, cy) {
+  const [x, y, w, h] = VB;
+  cx = cx == null ? x + w / 2 : cx; cy = cy == null ? y + h / 2 : cy;
+  const nw = Math.min(Math.max(w * f, 0.15), MAP.w * 1.6), k = nw / w;
+  VB = [cx - (cx - x) * k, cy - (cy - y) * k, w * k, h * k];
+  saveView(); drawMap();
+}
+function saveView() { try { localStorage.setItem(PAGE.view, JSON.stringify(VB)); } catch (e) {} }
+
+function drawMap() {
+  const svg = $('map'), box = $('mapbox').getBoundingClientRect();
+  if (!box.width) return;
+  const asp = box.height / box.width;
+  VB[3] = VB[2] * asp;
+  const px = VB[2] / box.width;          // nautical miles per screen pixel
+  svg.setAttribute('viewBox', VB.join(' '));
+  let h = '<path class="land" d="' + MAP.d + '" stroke-width="' + (px * 0.8) + '"/>';
+  for (const [n, la, lo] of TOWNS) {
+    const [x, y] = proj(la, lo);
+    h += '<circle class="town" cx="' + x + '" cy="' + y + '" r="' + (px * 2.5) + '"/><text class="townl" x="' + (x + px * 5) + '" y="' + (y - px * 4) + '" style="font-size:' + (px * 11) + 'px">' + n + '</text>';
+  }
+  for (const a of IMG.areas) {   // saved satellite imagery
+    const [x, y] = proj(a.bounds[2], a.bounds[1]), [x2, y2] = proj(a.bounds[0], a.bounds[3]);
+    h += '<rect x="' + x + '" y="' + y + '" width="' + (x2 - x) + '" height="' + (y2 - y) + '" fill="#5fd39a" fill-opacity=".15" stroke="#5fd39a" stroke-width="' + px + '"/>';
+  }
+  const here = HERE;
+  if (here) {
+    const [x, y] = proj(here.lat, here.lon);
+    h += '<path class="boat" d="M' + x + ' ' + (y - px * 9) + 'L' + (x + px * 6) + ' ' + (y + px * 7) + 'L' + (x - px * 6) + ' ' + (y + px * 7) + 'Z" stroke-width="' + px + '"/>';
+  }
+  B.points.forEach((p, i) => {
+    const [x, y] = proj(p.lat, p.lon);
+    h += '<g class="pin' + (p.id === SEL ? ' sel' : '') + '"><circle cx="' + x + '" cy="' + y + '" r="' + (px * 11) + '" stroke-width="' + (px * 2) + '"/>'
+       + '<text x="' + x + '" y="' + y + '" style="font-size:' + (px * 12) + 'px">' + (i + 1) + '</text></g>';
+  });
+  if (PAGE.extra) h += PAGE.extra(px);
+  svg.innerHTML = h;
+  // Satellite imagery once zoomed in: saved areas, and the rest straight from the state's server while there's service
+  const on = FSAT && VB[2] < 25, W = box.width;
+  $('mapbox').classList.toggle('deep', on && VB[2] < 5);   // the drawn shoreline is too coarse this close
+  const [n, w] = unproj(VB[0], VB[1]), [s, e] = unproj(VB[0] + VB[2], VB[1] + VB[3]);
+  BWImagery.draw($('fsat'), on ? { s, w, n, e, wide: W, X: lo => (proj(0, lo)[0] - VB[0]) / px, Y: la => (proj(la, 0)[1] - VB[1]) / px } : null, true);
+  $('zSat').classList.toggle('on', FSAT);
+  $('satHint').textContent = !FSAT ? '' : on ? IMG.credit + '. Not for navigation.' : 'Zoom in to see satellite imagery.';
+}
+function toMap(ev) {
+  const r = $('mapbox').getBoundingClientRect();
+  return [VB[0] + (ev.clientX - r.left) / r.width * VB[2], VB[1] + (ev.clientY - r.top) / r.height * VB[3]];
+}
+function mapInput() {
+  try { const v = JSON.parse(localStorage.getItem(PAGE.view)); if (Array.isArray(v) && v.length === 4) VB = v; } catch (e) {}
+  $('zIn').onclick = () => zoom(0.6); $('zOut').onclick = () => zoom(1.6); $('zSound').onclick = () => fitView('sound');
+  $('zSat').onclick = () => { FSAT = !FSAT; try { localStorage.setItem('bwFcSat', FSAT ? '1' : '0'); } catch (e) {} drawMap(); };
+  const box = $('mapbox'), ptrs = new Map();
+  let start = null, moved = false, pinch = null;
+  box.addEventListener('pointerdown', ev => {
+    box.setPointerCapture(ev.pointerId);
+    ptrs.set(ev.pointerId, [ev.clientX, ev.clientY]);
+    if (ptrs.size === 1) { start = { x: ev.clientX, y: ev.clientY, vb: VB.slice(), t: Date.now() }; moved = false; }
+    if (ptrs.size === 2) {
+      const [a, b] = [...ptrs.values()];
+      pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), vb: VB.slice() }; moved = true;
+    }
+  });
+  box.addEventListener('pointermove', ev => {
+    if (!ptrs.has(ev.pointerId)) return;
+    ptrs.set(ev.pointerId, [ev.clientX, ev.clientY]);
+    const r = box.getBoundingClientRect();
+    if (pinch && ptrs.size === 2) {
+      const [a, b] = [...ptrs.values()];
+      const d = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1;
+      const cx = pinch.vb[0] + (((a[0] + b[0]) / 2) - r.left) / r.width * pinch.vb[2];
+      const cy = pinch.vb[1] + (((a[1] + b[1]) / 2) - r.top) / r.height * pinch.vb[3];
+      VB = pinch.vb.slice(); zoom(pinch.d / d, cx, cy); return;
+    }
+    if (!start) return;
+    const dx = ev.clientX - start.x, dy = ev.clientY - start.y;
+    if (Math.hypot(dx, dy) > 8) moved = true;
+    if (moved) { VB = [start.vb[0] - dx / r.width * start.vb[2], start.vb[1] - dy / r.height * start.vb[3], start.vb[2], start.vb[3]]; drawMap(); }
+  });
+  const end = ev => {
+    if (!ptrs.has(ev.pointerId)) return;
+    ptrs.delete(ev.pointerId);
+    if (ptrs.size < 2) pinch = null;
+    if (ptrs.size) return;
+    if (start && !moved) tapMap(ev); else saveView();
+    start = null;
+  };
+  box.addEventListener('pointerup', end);
+  box.addEventListener('pointercancel', ev => { ptrs.delete(ev.pointerId); start = null; pinch = null; });
+  box.addEventListener('wheel', ev => { ev.preventDefault(); const [x, y] = toMap(ev); zoom(ev.deltaY > 0 ? 1.25 : 0.8, x, y); }, { passive: false });
+}
+function tapMap(ev) {
+  const [x, y] = toMap(ev), px = VB[2] / $('mapbox').getBoundingClientRect().width;
+  const hit = B.points.find(p => { const [a, b] = proj(p.lat, p.lon); return Math.hypot(a - x, b - y) < px * 18; });
+  const [lat, lon] = unproj(x, y);
+  if (PAGE.tap) PAGE.tap(lat, lon, hit);
+}
+
+</script>
+<script>
+// BoatWatch Forecasts tab.
+// While there's service, the page downloads model forecasts (Open-Meteo), wave forecasts,
+// NWS point forecasts and NWS marine zone forecasts straight from the internet, then sends
+// them to the boat device (phone or BoatWatch Pi) to keep. With no service it shows what the
+// device kept. The device answers /fc/data (what it kept), /fc/save (keep this) and
+// /fc/obs (hourly Ecowitt readings, used with the stations to score the models).
+'use strict';
+const OM = 'https://api.open-meteo.com/v1/forecast';
+const OM_MARINE = 'https://marine-api.open-meteo.com/v1/marine';
+const OM_PAST = 'https://previous-runs-api.open-meteo.com/v1/forecast';
+const NWS = 'https://api.weather.gov';
+// Models that cover Prince William Sound. Order is only the order they're listed in.
+const MODELS = [
+  ['ecmwf_ifs', 'ECMWF IFS 9 km'],
+  ['ecmwf_aifs025_single', 'ECMWF AIFS (AI)'],
+  ['gfs_global', 'GFS (NOAA)'],
+  ['ncep_rrfs_north_america', 'RRFS 3 km (NOAA)'],
+  ['icon_global', 'ICON (Germany)'],
+  ['gem_regional', 'GEM Regional (Canada)'],
+  ['ukmo_global_deterministic_10km', 'UK Met Office'],
+];
+const MNAME = Object.fromEntries(MODELS);
+const DEFAULT_MODEL = 'ecmwf_ifs';
+const DEFAULT_ZONES = [711, 712, 715, 716, 720, 721, 722, 723, 724, 725, 726];
+const CWF_OFFICES = ['AER', 'ALU'];   // Coastal Waters Forecasts from Anchorage
+const MAX_POINTS = 12;
+const HOURS = 72;                     // the 3-day window
+const MIN_SCORE_HOURS = 24;           // hours of readings needed before a model is picked
+const KMH_TO_KT = 1 / 1.852, M_TO_FT = 3.28084;
+const C_MAIN = '#338ced', C_NWS = '#e76624';
+let VAR = 'ws';        // ws (wind) or wg (gusts) on the wind chart
+
 const nwsJSON = url => getJSON(url, { headers: { Accept: 'application/geo+json' } });
 
 // A few downloads at a time
@@ -288,7 +482,7 @@ function defaults(b) {
   b.points = Array.isArray(b.points) ? b.points : [];
   b.zones_wanted = Array.isArray(b.zones_wanted) && b.zones_wanted.length ? b.zones_wanted : DEFAULT_ZONES.slice();
   b.om = b.om || {}; b.waves = b.waves || {}; b.nws = b.nws || {};
-  b.zones = b.zones || null; b.score = b.score || null; b.fetched = b.fetched || null;
+  b.zones = b.zones || null; b.score = b.score && b.score.v === 2 ? b.score : null; b.st_off = Array.isArray(b.st_off) ? b.st_off : DEFAULT_OFF.slice(); b.fetched = b.fetched || null;
   return b;
 }
 async function load() {
@@ -349,8 +543,8 @@ async function download() {
       B.nws = nws; if (nok) good++;
     } else prog('No points on the map yet, so no point forecasts. Tap the water to add one.');
 
-    prog('Scoring the models against your Ecowitt readings...');
-    try { B.score = await scoreModels(); good++; prog('  ' + B.score.msg); }
+    prog('Checking the models against buoys and weather stations...');
+    try { B.score = await scoreModels(); good++; prog('  ' + B.score.stations.length + ' stations with wind readings'); }
     catch (e) { prog('  Scoring failed: ' + e.message, true); }
   } finally {
     if (good) { if (await keep(true)) prog('Saved on the boat device. It will show with no service.'); }
@@ -470,195 +664,165 @@ async function getZones(wanted) {
 
 // ---------------------------------------------------------------- scoring the models
 // Each model's forecasts from 1, 2 and 3 days ahead (Open-Meteo keeps them) are compared with
-// the hourly readings from the Ecowitt. The model with the smallest error is picked.
-function clusters(hours) {
-  const g = {};
-  for (const h of hours) {
-    const k = (Math.round(h[1] * 10) / 10) + ',' + (Math.round(h[2] * 5) / 5);
-    (g[k] = g[k] || []).push(h);
+// what buoys and weather stations measured over the last week (National Weather Service feed),
+// and with the boat's own Ecowitt when it has enough hours. Only hours where every model had a
+// forecast count, so no model gets an easier test than another.
+// h: wind sensor height in meters where NDBC lists it (46061 and 46076 are taken as the same kind of
+// buoy), used to scale readings to the forecasts' 10 m. null: not listed, readings used as they are.
+const STATIONS = [
+  { id: '46081', name: 'Western Sound buoy', lat: 60.802, lon: -148.283, h: 3.8 },
+  { id: '46060', name: 'West Orca Bay buoy', lat: 60.571, lon: -146.795, h: 4.1 },
+  { id: '46061', name: 'Seal Rocks buoy', lat: 60.231, lon: -146.840, h: 4 },
+  { id: 'BLIA2', name: 'Bligh Reef Light', lat: 60.839, lon: -146.884, h: null },
+  { id: '46076', name: 'Cape Cleare buoy', lat: 59.508, lon: -148.005, h: 4 },
+  { id: 'MRKA2', name: 'Middle Rock Light, Valdez Narrows', lat: 61.08, lon: -146.65, h: null },
+  { id: 'PILA2', name: 'Pilot Rock, Resurrection Bay', lat: 59.74, lon: -149.47, h: null },
+  { id: 'MDXA2', name: 'Middleton Island', lat: 59.44, lon: -146.33, h: null },
+];
+const DEFAULT_OFF = ['MRKA2', 'PILA2', 'MDXA2'];   // local gap winds or outside the sound: tick them if they matter to a trip
+const OBS_DAYS = 7;                   // about as far back as the NWS feed goes
+const STRONG_KT = 15;
+const LEADS = [1, 2, 3];
+const heightFactor = h => h ? Math.log(10 / 0.0002) / Math.log(h / 0.0002) : 1;   // same as the phone uses for the Ecowitt
+
+// Hourly wind at one station: [hour start, mean kt, top gust, how far into the hour the readings centered]
+async function getStation(st) {
+  const end = Math.floor(now() / 3600) * 3600, start = end - OBS_DAYS * 86400, k = heightFactor(st.h), hrs = {};
+  const iso = t => new Date(t * 1000).toISOString().slice(0, 19) + 'Z';
+  for (let a = start; a < end; a += 2.5 * 86400) {      // the feed gives at most 500 readings at a time
+    const j = await nwsJSON(NWS + '/stations/' + st.id + '/observations?start=' + iso(a) + '&end=' + iso(Math.min(end, a + 2.5 * 86400)) + '&limit=500');
+    for (const f of j.features || []) {
+      const p = f.properties, v = p.windSpeed, t = Date.parse(p.timestamp) / 1000;
+      if (!v || v.value == null || v.qualityControl === 'X' || t < start || t >= end) continue;
+      const g = p.windGust && p.windGust.qualityControl !== 'X' ? p.windGust.value : null, hr = Math.floor(t / 3600) * 3600;
+      const conv = unitConv({ uom: v.unitCode });
+      (hrs[hr] = hrs[hr] || new Map()).set(t, [conv(v.value) * k, g == null ? null : conv(g) * k]);   // Map: the same reading twice counts once
+    }
   }
-  return Object.values(g).sort((a, b) => b.length - a.length).slice(0, 4).map(hs => ({
-    lat: hs.reduce((s, h) => s + h[1], 0) / hs.length, lon: hs.reduce((s, h) => s + h[2], 0) / hs.length, hours: hs }));
+  return Object.keys(hrs).map(Number).sort((a, b) => a - b).map(h => {
+    const e = [...hrs[h]], gs = e.map(x => x[1][1]).filter(x => x != null);
+    return [h, e.reduce((s, x) => s + x[1][0], 0) / e.length, gs.length ? Math.max(...gs) : null, e.reduce((s, x) => s + x[0] - h, 0) / e.length / 3600];
+  });
 }
-async function getPast(model, cl, days) {
+async function getPast(model, sts, days) {
   const v = [];
-  for (const L of [1, 2, 3]) v.push('wind_speed_10m_previous_day' + L, 'wind_gusts_10m_previous_day' + L);
-  v.push('wind_direction_10m_previous_day1');
+  for (const L of LEADS) v.push('wind_speed_10m_previous_day' + L, 'wind_gusts_10m_previous_day' + L);
   const q = new URLSearchParams({
-    latitude: cl.map(c => c.lat.toFixed(4)).join(','), longitude: cl.map(c => c.lon.toFixed(4)).join(','),
+    latitude: sts.map(c => c.lat.toFixed(4)).join(','), longitude: sts.map(c => c.lon.toFixed(4)).join(','),
     hourly: v.join(','), wind_speed_unit: 'kn', past_days: String(Math.min(92, days + 1)), forecast_days: '1',
     timeformat: 'unixtime', timezone: 'GMT', models: model });
-  let j = await getJSON(OM_PAST + '?' + q);
+  const j = await getJSON(OM_PAST + '?' + q);
   return Array.isArray(j) ? j : [j];
 }
-function scoreOne(cl, past) {
-  const acc = { n: [0, 0, 0], e: [0, 0, 0], bias: 0, nb: 0, ge: 0, ng: 0, de: 0, nd: 0 };
-  cl.forEach((c, ci) => {
-    const h = past[ci] && past[ci].hourly; if (!h) return;
-    const idx = {}; h.time.forEach((t, i) => idx[t] = i);
-    for (const [t, , , kt, gust, dir] of c.hours) {
-      const a = idx[t], b = idx[t + 3600];
-      if (a == null || b == null) continue;
-      for (const L of [1, 2, 3]) {
-        const s = h['wind_speed_10m_previous_day' + L]; if (!s) continue;
-        if (s[a] == null || s[b] == null) continue;
-        const f = (s[a] + s[b]) / 2, err = kt - f;
-        acc.n[L - 1]++; acc.e[L - 1] += Math.abs(err); acc.bias += err; acc.nb++;
-        const g = h['wind_gusts_10m_previous_day' + L];
-        if (g && g[b] != null && gust != null) { acc.ge += Math.abs(gust - g[b]); acc.ng++; }
-        if (L === 1 && dir != null && kt >= 6) {
-          const d = h.wind_direction_10m_previous_day1;
-          if (d && d[a] != null) { acc.de += angDiff(dir, d[a]); acc.nd++; }
-        }
-      }
+// Errors for every model at one station. past: {model: hourly forecasts there}
+// Returns {model: [day 1, day 2, day 3]}, each {n, e, b, g, sn, sb} or null: hours, average error, bias
+// (+ = measured more than forecast), gust error, and the bias in hours that blew STRONG_KT or more.
+function scoreStation(hours, past) {
+  const out = {}; for (const m in past) out[m] = [null, null, null];
+  for (const L of LEADS) {
+    const F = {}, G = {};
+    for (const m in past) {
+      const h = past[m], s = h['wind_speed_10m_previous_day' + L], g = h['wind_gusts_10m_previous_day' + L], idx = {};
+      if (!s) continue;
+      h.time.forEach((t, i) => idx[t] = i);
+      const f = hours.map(([t, , , frac]) => { const a = s[idx[t]], b = s[idx[t + 3600]]; return a == null || b == null ? null : a * (1 - frac) + b * frac; });
+      if (f.filter(x => x != null).length < hours.length * 0.7) continue;     // no forecasts kept from this far ahead
+      F[m] = f; G[m] = hours.map(([t]) => { const b = g && g[idx[t + 3600]]; return b == null ? null : b; });
     }
-  });
-  const mae = acc.e.map((e, i) => acc.n[i] ? e / acc.n[i] : null);
-  const have = mae.filter(x => x != null);
-  const m = have.length ? have.reduce((s, x) => s + x, 0) / have.length : null;
-  const g = acc.ng ? acc.ge / acc.ng : null;
-  return { n: acc.n[0], n3: acc.n[2], mae: mae.map(r1), err: r1(m), bias: acc.nb ? r1(acc.bias / acc.nb) : null,
-           gust: r1(g), dir: acc.nd ? Math.round(acc.de / acc.nd) : null,
-           score: m == null ? null : m + 0.5 * (g == null ? m : g) };
+    const ms = Object.keys(F); if (!ms.length) continue;
+    const use = hours.map((_, i) => i).filter(i => ms.every(m => F[m][i] != null));
+    if (use.length < MIN_SCORE_HOURS) continue;
+    const gm = ms.filter(m => G[m].filter(x => x != null).length >= hours.length * 0.7);
+    const gu = use.filter(i => hours[i][2] != null && gm.every(m => G[m][i] != null));
+    const st = use.filter(i => hours[i][1] >= STRONG_KT);
+    const avg = (ix, fn) => ix.length ? ix.reduce((s, i) => s + fn(i), 0) / ix.length : null;
+    for (const m of ms) out[m][L - 1] = {
+      n: use.length, e: avg(use, i => Math.abs(hours[i][1] - F[m][i])), b: avg(use, i => hours[i][1] - F[m][i]),
+      g: gm.includes(m) && gu.length >= MIN_SCORE_HOURS ? avg(gu, i => Math.abs(hours[i][2] - G[m][i])) : null,
+      sn: st.length, sb: avg(st, i => hours[i][1] - F[m][i]) };
+  }
+  return out;
+}
+// The boat's own readings, as a station for the place it spent the most hours
+async function boatStation() {
+  const ob = await getJSON('/fc/obs', { timeout: 60000 }), g = {};
+  for (const h of ob.hours || []) { const k = Math.round(h[1] * 10) + ',' + Math.round(h[2] * 5); (g[k] = g[k] || []).push(h); }
+  const hs = Object.values(g).sort((a, b) => b.length - a.length)[0] || [];
+  if (hs.length < MIN_SCORE_HOURS) return null;
+  return { id: 'boat', name: 'Your Ecowitt', days: ob.days, lat: hs.reduce((s, h) => s + h[1], 0) / hs.length, lon: hs.reduce((s, h) => s + h[2], 0) / hs.length,
+           hours: hs.map(h => [h[0], h[3], h[4], 0.5]) };
 }
 async function scoreModels() {
-  const ob = await getJSON('/fc/obs', { timeout: 60000 });
-  const hours = ob.hours || [];
-  const base = { at: Math.round(now()), days: ob.days, hours: hours.length, factor: ob.factor, height_m: ob.height_m,
-                 skipped_house: ob.skipped_house || 0, skipped_no_position: ob.skipped_no_position || 0,
-                 from: hours.length ? hours[0][0] : null, to: hours.length ? hours[hours.length - 1][0] : null, rows: [], best: null };
-  if (hours.length < MIN_SCORE_HOURS)
-    return Object.assign(base, { msg: 'Only ' + hours.length + ' hours of readings in the last ' + ob.days + ' days, need ' + MIN_SCORE_HOURS + '. Using ' + MNAME[DEFAULT_MODEL] + ' until then.' });
-  const cl = clusters(hours);
-  const res = await pool(MODELS.map(([m]) => () => getPast(m, cl, ob.days)));
-  res.forEach((r, i) => {
-    const m = MODELS[i][0];
-    if (r instanceof Error) { base.rows.push({ model: m, fail: r.message }); return; }
-    base.rows.push(Object.assign({ model: m }, scoreOne(cl, r)));
+  const got = await pool(STATIONS.map(st => () => getStation(st))), miss = [], sts = [];
+  got.forEach((h, i) => {
+    if (h instanceof Error) miss.push({ id: STATIONS[i].id, name: STATIONS[i].name, why: h.message });
+    else if (h.length < MIN_SCORE_HOURS) miss.push({ id: STATIONS[i].id, name: STATIONS[i].name, why: h.length ? 'only ' + h.length + ' hours of wind this week' : 'no wind readings this week' });
+    else sts.push(Object.assign({ hours: h }, STATIONS[i]));
   });
-  const ranked = base.rows.filter(r => r.score != null && r.n >= MIN_SCORE_HOURS).sort((a, b) => a.score - b.score);
-  base.rows.sort((a, b) => (a.score == null) - (b.score == null) || (a.score || 0) - (b.score || 0));
-  base.best = ranked.length ? ranked[0].model : null;
-  base.msg = base.best ? 'Closest: ' + MNAME[base.best] + ', off by ' + ranked[0].err + ' kt on average over ' + ranked[0].n + ' hours'
-                       : 'No model had ' + MIN_SCORE_HOURS + ' matching hours. Using ' + MNAME[DEFAULT_MODEL] + '.';
-  return base;
-}
-
-// ---------------------------------------------------------------- the map
-const MAP = window.PWS_MAP;
-const KX = Math.cos(MAP.lat0 * Math.PI / 180);
-const proj = (lat, lon) => [(lon - MAP.W) * KX * 60, (MAP.N - lat) * 60];
-const unproj = (x, y) => [MAP.N - y / 60, x / (KX * 60) + MAP.W];
-const VIEWS = { sound: [59.72, 61.25, -148.95, -145.45], gulf: [MAP.S, MAP.N, MAP.W, MAP.E] };
-let VB = null;   // [x, y, w, h] in nautical miles
-
-function fitView(name) {
-  const [s, n, w, e] = VIEWS[name];
-  const [x0, y0] = proj(n, w), [x1, y1] = proj(s, e);
-  const box = $('mapbox').getBoundingClientRect(), asp = box.height / box.width || 0.75;
-  let vw = x1 - x0, vh = y1 - y0;
-  if (vh / vw > asp) vw = vh / asp; else vh = vw * asp;
-  VB = [(x0 + x1) / 2 - vw / 2, (y0 + y1) / 2 - vh / 2, vw, vh];
-  try { localStorage.setItem('bwFcView', JSON.stringify(VB)); } catch (e) {}
-  drawMap();
-}
-function zoom(f, cx, cy) {
-  const [x, y, w, h] = VB;
-  cx = cx == null ? x + w / 2 : cx; cy = cy == null ? y + h / 2 : cy;
-  const nw = Math.min(Math.max(w * f, 4), MAP.w * 1.6), k = nw / w;
-  VB = [cx - (cx - x) * k, cy - (cy - y) * k, w * k, h * k];
-  saveView(); drawMap();
-}
-function saveView() { try { localStorage.setItem('bwFcView', JSON.stringify(VB)); } catch (e) {} }
-
-function drawMap() {
-  const svg = $('map'), box = $('mapbox').getBoundingClientRect();
-  if (!box.width) return;
-  const asp = box.height / box.width;
-  VB[3] = VB[2] * asp;
-  const px = VB[2] / box.width;          // nautical miles per screen pixel
-  svg.setAttribute('viewBox', VB.join(' '));
-  let h = '<path class="land" d="' + MAP.d + '" stroke-width="' + (px * 0.8) + '"/>';
-  for (const [n, la, lo] of TOWNS) {
-    const [x, y] = proj(la, lo);
-    h += '<circle class="town" cx="' + x + '" cy="' + y + '" r="' + (px * 2.5) + '"/><text class="townl" x="' + (x + px * 5) + '" y="' + (y - px * 4) + '" style="font-size:' + (px * 11) + 'px">' + n + '</text>';
-  }
-  for (const a of IMG.areas) {   // saved satellite imagery
-    const [x, y] = proj(a.bounds[2], a.bounds[1]), [x2, y2] = proj(a.bounds[0], a.bounds[3]);
-    h += '<rect x="' + x + '" y="' + y + '" width="' + (x2 - x) + '" height="' + (y2 - y) + '" fill="#5fd39a" fill-opacity=".15" stroke="#5fd39a" stroke-width="' + px + '"/>';
-  }
-  const here = HERE;
-  if (here) {
-    const [x, y] = proj(here.lat, here.lon);
-    h += '<path class="boat" d="M' + x + ' ' + (y - px * 9) + 'L' + (x + px * 6) + ' ' + (y + px * 7) + 'L' + (x - px * 6) + ' ' + (y + px * 7) + 'Z" stroke-width="' + px + '"/>';
-  }
-  B.points.forEach((p, i) => {
-    const [x, y] = proj(p.lat, p.lon);
-    h += '<g class="pin' + (p.id === SEL ? ' sel' : '') + '"><circle cx="' + x + '" cy="' + y + '" r="' + (px * 11) + '" stroke-width="' + (px * 2) + '"/>'
-       + '<text x="' + x + '" y="' + y + '" style="font-size:' + (px * 12) + 'px">' + (i + 1) + '</text></g>';
+  try { const b = await boatStation(); if (b) sts.push(b); } catch (e) {}
+  if (!sts.length) throw new Error('no station had enough wind readings');
+  const days = Math.max(OBS_DAYS, ...sts.map(s => s.days || 0));
+  const res = await pool(MODELS.map(([m]) => () => getPast(m, sts, days))), fails = {};
+  const stations = sts.map((st, k) => {
+    const past = {};
+    res.forEach((r, i) => { const m = MODELS[i][0]; if (r instanceof Error) fails[m] = r.message; else if (r[k] && r[k].hourly) past[m] = r[k].hourly; });
+    return { id: st.id, name: st.name, lat: st.lat, lon: st.lon, n: st.hours.length, avg: r1(st.hours.reduce((s, h) => s + h[1], 0) / st.hours.length),
+             max: Math.round(Math.max(...st.hours.map(h => h[1]))), m: scoreStation(st.hours, past) };
   });
-  svg.innerHTML = h;
+  if (Object.keys(fails).length === MODELS.length) throw new Error('past forecasts did not download');
+  return { v: 2, at: Math.round(now()), stations, miss, fails };
 }
-function toMap(ev) {
-  const r = $('mapbox').getBoundingClientRect();
-  return [VB[0] + (ev.clientX - r.left) / r.width * VB[2], VB[1] + (ev.clientY - r.top) / r.height * VB[3]];
-}
-function mapInput() {
-  const box = $('mapbox'), ptrs = new Map();
-  let start = null, moved = false, pinch = null;
-  box.addEventListener('pointerdown', ev => {
-    box.setPointerCapture(ev.pointerId);
-    ptrs.set(ev.pointerId, [ev.clientX, ev.clientY]);
-    if (ptrs.size === 1) { start = { x: ev.clientX, y: ev.clientY, vb: VB.slice(), t: Date.now() }; moved = false; }
-    if (ptrs.size === 2) {
-      const [a, b] = [...ptrs.values()];
-      pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), vb: VB.slice() }; moved = true;
+// Add up the ticked stations. Each counts the same. At each station a model's error is taken relative
+// to the average model there, so a windy station doesn't drown out a calm one.
+function summary(only) {
+  const S = B.score, sts = S ? S.stations.filter(s => only ? s.id === only : !B.st_off.includes(s.id)) : [];
+  const mean = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : null;
+  const rows = MODELS.map(([model]) => ({ model, day: [null, null, null], rel: [null, null, null] }));
+  for (const L of [0, 1, 2]) {
+    const acc = {};
+    for (const st of sts) {
+      const c = MODELS.map(([m]) => [m, st.m[m] && st.m[m][L]]).filter(x => x[1]);
+      const me = mean(c.map(x => x[1].e)), mg = mean(c.map(x => x[1].g).filter(x => x != null));
+      for (const [m, x] of c) {
+        const e = me ? x.e / me : 1;
+        (acc[m] = acc[m] || []).push({ x, rel: (e + 0.5 * (x.g == null || !mg ? e : x.g / mg)) / 1.5 });
+      }
     }
-  });
-  box.addEventListener('pointermove', ev => {
-    if (!ptrs.has(ev.pointerId)) return;
-    ptrs.set(ev.pointerId, [ev.clientX, ev.clientY]);
-    const r = box.getBoundingClientRect();
-    if (pinch && ptrs.size === 2) {
-      const [a, b] = [...ptrs.values()];
-      const d = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1;
-      const cx = pinch.vb[0] + (((a[0] + b[0]) / 2) - r.left) / r.width * pinch.vb[2];
-      const cy = pinch.vb[1] + (((a[1] + b[1]) / 2) - r.top) / r.height * pinch.vb[3];
-      VB = pinch.vb.slice(); zoom(pinch.d / d, cx, cy); return;
-    }
-    if (!start) return;
-    const dx = ev.clientX - start.x, dy = ev.clientY - start.y;
-    if (Math.hypot(dx, dy) > 8) moved = true;
-    if (moved) { VB = [start.vb[0] - dx / r.width * start.vb[2], start.vb[1] - dy / r.height * start.vb[3], start.vb[2], start.vb[3]]; drawMap(); }
-  });
-  const end = ev => {
-    if (!ptrs.has(ev.pointerId)) return;
-    ptrs.delete(ev.pointerId);
-    if (ptrs.size < 2) pinch = null;
-    if (ptrs.size) return;
-    if (start && !moved) tapMap(ev); else saveView();
-    start = null;
-  };
-  box.addEventListener('pointerup', end);
-  box.addEventListener('pointercancel', ev => { ptrs.delete(ev.pointerId); start = null; pinch = null; });
-  box.addEventListener('wheel', ev => { ev.preventDefault(); const [x, y] = toMap(ev); zoom(ev.deltaY > 0 ? 1.25 : 0.8, x, y); }, { passive: false });
+    for (const r of rows) if (acc[r.model]) { r.day[L] = mean(acc[r.model].map(a => a.x.e)); r.rel[L] = mean(acc[r.model].map(a => a.rel)); }
+  }
+  for (const r of rows) {
+    const all = sts.flatMap(st => (st.m[r.model] || []).filter(Boolean)), have = r.rel.filter(x => x != null), sn = all.reduce((s, x) => s + x.sn, 0);
+    r.days = have.length; r.score = mean(have); r.err = r1(mean(r.day.filter(x => x != null)));
+    r.gust = r1(mean(all.map(x => x.g).filter(x => x != null))); r.bias = r1(mean(all.map(x => x.b)));
+    r.strong = sn >= 6 ? r1(all.reduce((s, x) => s + (x.sb || 0) * x.sn, 0) / sn) : null;
+  }
+  const full = Math.max(0, ...rows.map(r => r.days));
+  const pick = f => rows.filter(r => f(r) != null).sort((a, b) => f(a) - f(b));
+  const rank = pick(r => r.days === full && full ? r.score : null);
+  rows.sort((a, b) => (a.days !== full) - (b.days !== full) || (a.score == null) - (b.score == null) || (a.score || 0) - (b.score || 0));
+  return { n: sts.length, rows, best: rank.length ? rank[0].model : null, err: rank.length ? rank[0].err : null,
+           tie: rank.length > 1 && rank[1].score - rank[0].score < 0.05 ? rank[1].model : null,
+           byDay: [0, 1, 2].map(L => pick(r => r.rel[L])[0] || null) };
 }
-function tapMap(ev) {
-  const [x, y] = toMap(ev), px = VB[2] / $('mapbox').getBoundingClientRect().width;
-  const hit = B.points.find(p => { const [a, b] = proj(p.lat, p.lon); return Math.hypot(a - x, b - y) < px * 18; });
-  if (hit) { select(hit.id); return; }
-  const [lat, lon] = unproj(x, y);
-  addPoint(lat, lon);
+const bestModel = () => summary().best;
+function nearStation(p) {
+  if (!B.score) return null;
+  const d = B.score.stations.map(s => [Math.hypot((s.lat - p.lat) * 60, (s.lon - p.lon) * 60 * Math.cos(p.lat * Math.PI / 180)), s]).sort((a, b) => a[0] - b[0]);
+  for (const [nm, s] of d) { const x = summary(s.id); if (x.best) return nm <= 40 ? { name: s.name, nm, best: x.best, err: x.err } : null; }
+  return null;
 }
+
+// ---------------------------------------------------------------- the map (drawn by common.js)
+PAGE.tap = (lat, lon, hit) => hit ? select(hit.id) : addPoint(lat, lon);
 function addPoint(lat, lon, name) {
   if (B.points.length >= MAX_POINTS) { toast('Up to ' + MAX_POINTS + ' points. Remove one first.', true); return; }
   let n = 1; while (B.points.some(p => p.name === 'Point ' + n)) n++;
   const p = { id: 'p' + Date.now().toString(36), name: name || 'Point ' + n, lat: Math.round(lat * 1e4) / 1e4, lon: Math.round(lon * 1e4) / 1e4, added: Math.round(now()) };
   B.points.push(p); SEL = p.id;
-  keep(true); $('imWhere').value = ''; render();
+  keep(true); render();
   toast('Added ' + p.name + '. Tap Download to get its forecast.');
 }
-function select(id) { SEL = id; $('imWhere').value = id; render(); $('ptCard').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+function select(id) { SEL = id; render(); $('ptCard').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 
 function renderPoints() {
   $('plist').innerHTML = B.points.map((p, i) =>
@@ -741,7 +905,7 @@ function mainModel(pid) {
   let m = null;
   try { m = localStorage.getItem('bwFcModel'); } catch (e) {}
   if (m && m !== 'auto' && B.om[pid] && B.om[pid][m]) return m;
-  const best = B.score && B.score.best;
+  const best = bestModel();
   if (best && B.om[pid] && B.om[pid][best]) return best;
   if (B.om[pid] && B.om[pid][DEFAULT_MODEL]) return DEFAULT_MODEL;
   return B.om[pid] ? Object.keys(B.om[pid])[0] : null;
@@ -754,7 +918,7 @@ function renderPoint() {
   $('ptTitle').textContent = (B.points.indexOf(p) + 1) + '. ' + p.name;
   const om = B.om[p.id], nws = B.nws[p.id], wv = B.waves[p.id];
   let saved = 'auto'; try { saved = localStorage.getItem('bwFcModel') || 'auto'; } catch (e) {}
-  const best = B.score && B.score.best;
+  const best = bestModel();
   $('mSel').innerHTML = '<option value="auto">' + (best ? 'Best: ' + MNAME[best] : 'Best (not scored yet: ' + MNAME[DEFAULT_MODEL] + ')') + '</option>'
     + MODELS.map(([m, n]) => '<option value="' + m + '"' + (m === saved ? ' selected' : '') + (om && om[m] ? '' : ' disabled') + '>' + n + '</option>').join('');
   if (saved === 'auto') $('mSel').value = 'auto';
@@ -825,42 +989,46 @@ function renderPoint() {
   const notes = [];
   if (B.fetched) notes.push('Downloaded ' + dayhm(B.fetched) + ' (' + ago(B.fetched) + ').');
   if (nws && nws.err) notes.push('NWS point forecast: ' + nws.err + '.');
-  if (B.score && B.score.best && m === B.score.best) {
-    const row = B.score.rows.find(r => r.model === m);
-    if (row && row.bias != null && Math.abs(row.bias) >= 1)
-      notes.push('Lately this model has read ' + Math.abs(row.bias) + ' kt ' + (row.bias > 0 ? 'light' : 'heavy') + ' compared with your Ecowitt.');
-  }
+  const near = nearStation(p);
+  if (near) notes.push('Nearest station: ' + near.name + ', ' + Math.round(near.nm) + ' nm. Closest model there lately: ' + MNAME[near.best] + ', off by ' + near.err + ' kt.');
+  const row = summary().rows.find(r => r.model === m);
+  if (row && row.bias != null && Math.abs(row.bias) >= 1)
+    notes.push('Lately this model has read ' + Math.abs(row.bias) + ' kt ' + (row.bias > 0 ? 'light' : 'heavy') + ' at the stations.');
   $('ptNote').textContent = notes.join(' ');
 }
 
 // ---------------------------------------------------------------- best model, zones, age
 function renderBest() {
-  const s = B.score;
-  if (!s) { $('bestBox').innerHTML = '<div class="note">Not scored yet. Scoring runs with each Download and uses your Ecowitt readings from the last few days.</div>'; return; }
+  const S = B.score;
+  if (!S) { $('bestBox').innerHTML = '<div class="note">Not checked yet. Tap Download forecasts: it compares every model with the buoys and weather stations over the last 7 days.</div>'; return; }
+  const s = summary(), f = v => v == null ? '--' : v.toFixed(1);
+  let cur = 'auto'; try { cur = localStorage.getItem('bwFcModel') || 'auto'; } catch (e) {}
   let h = '';
   if (s.best) {
-    const b = s.rows.find(r => r.model === s.best);
-    h += '<div class="bestname">' + esc(MNAME[s.best]) + '</div><div class="note">Off by ' + b.err + ' kt on average, 1 to 3 days ahead, over ' + b.n + ' hours of your readings'
-      + (s.from ? ' (' + mdate(s.from) + ' to ' + mdate(s.to) + ')' : '') + '. '
-      + (b.bias != null && Math.abs(b.bias) >= 1 ? 'It has read ' + Math.abs(b.bias) + ' kt ' + (b.bias > 0 ? 'lighter' : 'heavier') + ' than you measured. ' : '')
-      + 'Scored ' + ago(s.at) + '.</div>';
-  } else h += '<div class="bestname">' + esc(MNAME[DEFAULT_MODEL]) + '</div><div class="note">' + esc(s.msg) + '</div>';
-  if (s.rows.length) {
-    h += '<table class="t"><tr><th>Model</th><th>Avg error</th><th>1 / 2 / 3 days</th><th>Gust</th><th>Bias</th><th>Hours</th></tr>';
+    h += '<div class="bestname">' + esc(MNAME[s.best]) + '</div><div class="note">Closest to ' + s.n + ' station' + (s.n > 1 ? 's' : '') + ' over the last 7 days, off by ' + s.err + ' kt on average.'
+      + (s.tie ? ' ' + esc(MNAME[s.tie]) + ' is nearly as good.' : '') + ' Checked ' + ago(S.at) + '.</div><div class="days">'
+      + s.byDay.map((r, i) => '<div><span>' + ['1 day', '2 days', '3 days'][i] + ' ahead</span><b>' + (r ? esc(MNAME[r.model]) : '--') + '</b><span>' + (r ? 'off by ' + f(r.day[i]) + ' kt' : '') + '</span></div>').join('') + '</div>';
+    h += '<div class="scroll"><table class="t"><tr><th>Tap to use</th><th>1 day</th><th>2 days</th><th>3 days</th><th>Gust</th><th>Bias</th><th>' + STRONG_KT + '+ kt</th></tr>';
+    const sg = v => v == null ? '--' : (v > 0 ? '+' : '') + v;
     for (const r of s.rows) {
-      if (r.fail) { h += '<tr><td>' + esc(MNAME[r.model]) + '</td><td colspan="5" style="text-align:left;white-space:normal;color:var(--mute)">No past forecasts: ' + esc(r.fail.slice(0, 80)) + '</td></tr>'; continue; }
-      const f = v => v == null ? '--' : v;
-      h += '<tr class="' + (r.model === s.best ? 'win' : '') + '"><td>' + esc(MNAME[r.model]) + '</td><td>' + f(r.err) + ' kt</td><td>' + r.mae.map(f).join(' / ')
-        + '</td><td>' + f(r.gust) + '</td><td>' + (r.bias == null ? '--' : (r.bias > 0 ? '+' : '') + r.bias) + '</td><td>' + r.n + '</td></tr>';
+      const nm = '<button class="use' + (cur === r.model ? ' on' : '') + '" data-use="' + r.model + '">' + esc(MNAME[r.model]) + '</button>';
+      if (S.fails[r.model] || !r.days) { h += '<tr><td>' + nm + '</td><td colspan="6" style="text-align:left;white-space:normal;color:var(--mute)">No past forecasts' + (S.fails[r.model] ? ': ' + esc(S.fails[r.model].slice(0, 60)) : ' to check') + '</td></tr>'; continue; }
+      h += '<tr class="' + (r.model === s.best ? 'win' : '') + '"><td>' + nm + '</td>' + r.day.map(d => '<td>' + f(d) + '</td>').join('') + '<td>' + f(r.gust) + '</td><td>' + sg(r.bias) + '</td><td>' + sg(r.strong) + '</td></tr>';
     }
-    h += '</table>';
+    h += '</table></div>' + (cur !== 'auto' ? '<div class="row" style="margin-top:8px"><button data-use="auto">Go back to the best model</button></div>' : '');
+  } else h += '<div class="note">Tick at least one station below. Using ' + esc(MNAME[DEFAULT_MODEL]) + ' until then.</div>';
+  h += '<h2 style="margin-top:14px">Stations used</h2>';
+  for (const st of S.stations) {
+    const x = summary(st.id);
+    h += '<div class="st"><input type="checkbox" id="st' + st.id + '" data-st="' + st.id + '"' + (B.st_off.includes(st.id) ? '' : ' checked') + '><label for="st' + st.id + '">' + esc(st.name)
+      + '<br><span class="note" style="margin:0">' + st.n + ' hours, average ' + Math.round(st.avg) + ' kt, top ' + st.max + ' kt' + (x.best ? '. Closest here: ' + esc(MNAME[x.best]) + ', off by ' + x.err + ' kt' : '') + '</span></label></div>';
   }
-  h += '<div class="note">Error is the average difference in knots between the forecast wind and your hourly average, for forecasts made 1, 2 and 3 days ahead. '
-    + 'Bias + means the model read lighter than you measured. Gust is the same for gusts. The pick weighs wind most and gusts half. '
-    + 'Your readings are scaled from ' + s.height_m + ' m to the 10 m that forecasts use (x' + s.factor + ').'
-    + (s.skipped_house ? ' Readings on the house Wi-Fi are left out.' : '')
-    + (s.skipped_no_position ? ' ' + s.skipped_no_position + ' readings had no position and were left out (see Settings > Forecasts).' : '')
-    + ' Readings from a sheltered cove run lighter than open water, so the pick fits where the boat has been.</div>';
+  if (S.miss.length) h += '<div class="note">Not used: ' + S.miss.map(m => esc(m.name) + ' (' + esc(m.why) + ')').join(', ') + '.</div>';
+  h += '<details><summary style="min-height:44px;line-height:44px;cursor:pointer;color:var(--mute)">What the numbers mean</summary><div class="note">1, 2 and 3 days are the average difference in knots between the measured wind and what the model had forecast that far ahead. Lower is better. '
+    + 'Bias + means it blew harder than forecast. The last column is the same for hours that blew ' + STRONG_KT + ' kt or more, which matters most for a go or no-go. '
+    + 'The pick weighs wind most and gusts half. A model with no forecasts kept from 2 or 3 days ahead can only win the days it has. '
+    + 'Buoy readings are scaled from about 4 m to the 10 m that forecasts use; the lights and Middleton Island are used as reported. '
+    + 'One week is a short test, and a model that did well in this weather may not in the next, so also look at how far apart the models are on the chart.</div></details>';
   $('bestBox').innerHTML = h;
 }
 
@@ -890,80 +1058,24 @@ function renderAge() {
     : 'Kept on the boat device: this shows with no service. Download again before you lose service to get the newest runs.';
 }
 
-let HERE = null;
 function render() {
-  renderAge(); renderBest(); renderPoints(); drawMap(); renderPoint(); renderZones(); renderImagery();
-}
-
-// ---------------------------------------------------------------- satellite imagery
-// The boat device downloads the imagery itself; this page only asks it to and shows progress.
-let IMG = { areas: [], job: { state: 'idle' }, sizes: [], tile_bytes: 15000, zooms: [14, 18] }, imgTimer = null;
-async function loadImagery() {
-  try {
-    const r = await fetch('/img/areas', { cache: 'no-store' });
-    if (!r.ok) return;
-    IMG = await r.json(); $('imCard').hidden = false;
-  } catch (e) { if (IMG.job.state !== 'running') return; }
-  renderImagery(); drawMap();
-  clearTimeout(imgTimer);
-  if (IMG.job.state === 'running') imgTimer = setTimeout(loadImagery, 1500);
-}
-async function imgCmd(o) {
-  try {
-    const r = await fetch('/img/cmd', { method: 'POST', body: new URLSearchParams(o) });
-    toast((await r.json()).msg);
-  } catch (e) { toast('The boat device did not answer', true); }
-  loadImagery();
-}
-function imgTiles(lat, nm) {   // tiles for a square nm across, close enough for an estimate
-  let n = 0;
-  for (let z = IMG.zooms[0]; z <= IMG.zooms[1]; z++) n += (nm / 60 / Math.cos(lat * Math.PI / 180) / 360 * 2 ** z + 1) ** 2;
-  return Math.round(n);
-}
-const mb = b => b < 1e6 ? '<1 MB' : Math.round(b / 1e6) + ' MB';
-function renderImagery() {
-  if ($('imCard').hidden) return;
-  const w = $('imWhere'), z = $('imSize'), was = w.value || SEL, sz = z.value || '2', job = IMG.job, run = job.state === 'running';
-  w.innerHTML = B.points.map((p, i) => '<option value="' + p.id + '">' + (i + 1) + '. ' + esc(p.name) + '</option>').join('') + '<option value="boat">Boat position</option>';
-  if ([...w.options].some(o => o.value === was)) w.value = was;
-  z.innerHTML = IMG.sizes.map(s => '<option value="' + s + '">' + s + ' nm across</option>').join(''); z.value = sz;
-  const n = imgTiles(60.5, +z.value);
-  $('imEst').textContent = 'About ' + n.toLocaleString() + ' small pictures, roughly ' + mb(n * IMG.tile_bytes) + '. Uses that much data. Keep the phone in service until it finishes.';
-  $('bImg').disabled = run; $('bImgStop').hidden = !run;
-  $('imProg').innerHTML = run ? 'Saving ' + esc(job.name) + ': ' + Math.floor(100 * job.done / job.total) + '% (' + mb(job.bytes) + ')'
-    : job.msg ? (job.state === 'error' ? '<span class="bad">' + esc(job.msg) + '</span>' : esc(job.msg)) : '';
-  $('imList').innerHTML = IMG.areas.map(a => {
-    const now_ = run && job.id === a.id;
-    return '<div class="prow" style="margin:6px 0" data-id="' + a.id + '"><span style="flex:1">' + esc(a.name) + '<br><span class="note" style="margin:0">' + a.nm + ' nm across, '
-      + (now_ ? 'saving' : a.complete ? mb(a.bytes) : 'not finished') + '</span></span>'
-      + (a.complete || now_ ? '' : '<button data-act="finish"' + (run ? ' disabled' : '') + '>Finish</button>')
-      + '<button data-act="delete" class="stop" aria-label="Remove ' + esc(a.name) + '"' + (run ? ' disabled' : '') + '>✕</button></div>';
-  }).join('') || '<div class="note">No imagery saved yet.</div>';
-  $('imCredit').textContent = IMG.credit + '. Non-commercial use. Not for navigation.';
-}
-async function saveImagery() {
-  let p = B.points.find(x => x.id === $('imWhere').value);
-  if (!p) {
-    try { HERE = (await getJSON('/fc/obs?days=1', { timeout: 20000 })).here || HERE; } catch (e) {}
-    if (!HERE) { toast('No recent GPS position on the boat device', true); return; }
-    p = { name: 'Boat ' + mdate(now()), lat: HERE.lat, lon: HERE.lon };
-  }
-  imgCmd({ action: 'save', lat: p.lat, lon: p.lon, name: p.name, nm: $('imSize').value });
+  renderAge(); renderBest(); renderPoints(); drawMap(); renderPoint(); renderZones();
 }
 
 // ---------------------------------------------------------------- buttons
 function wire() {
   $('bDl').onclick = download;
-  $('bImg').onclick = saveImagery; $('bImgStop').onclick = () => imgCmd({ action: 'stop' });
-  $('imSize').onchange = renderImagery;
-  $('imList').onclick = ev => {
-    const row = ev.target.closest('.prow'), act = ev.target.dataset.act; if (!row || !act) return;
-    const a = IMG.areas.find(x => x.id === row.dataset.id);
-    if (act === 'delete' && !confirm('Remove the saved imagery for ' + a.name + '?')) return;
-    imgCmd({ action: act, id: a.id });
-  };
-  $('zIn').onclick = () => zoom(0.6); $('zOut').onclick = () => zoom(1.6);
-  $('zSound').onclick = () => fitView('sound'); $('zGulf').onclick = () => fitView('gulf');
+  $('bestBox').addEventListener('click', ev => {
+    const m = ev.target.dataset.use; if (!m) return;
+    try { localStorage.setItem('bwFcModel', m); } catch (e) {}
+    render(); toast(m === 'auto' ? 'Charts use the best model' : 'Charts now use ' + MNAME[m]);
+  });
+  $('bestBox').addEventListener('change', ev => {
+    const id = ev.target.dataset.st; if (!id) return;
+    B.st_off = B.st_off.filter(x => x !== id); if (!ev.target.checked) B.st_off.push(id);
+    keep(true); render();
+  });
+  $('zGulf').onclick = () => fitView('gulf');
   $('bBoat').onclick = async () => {
     try { const o = await getJSON('/fc/obs?days=1', { timeout: 20000 }); HERE = o.here; } catch (e) {}
     if (!HERE) { toast('No recent GPS position on the boat device', true); return; }
@@ -1000,11 +1112,10 @@ function wire() {
 
 (async function start() {
   wire(); mapInput();
-  try { const v = JSON.parse(localStorage.getItem('bwFcView')); if (Array.isArray(v) && v.length === 4) VB = v; } catch (e) {}
   await load();
   if (!VB) fitView('sound');
   SEL = B.points.length ? B.points[0].id : null;
-  render(); loadImagery();
+  render(); BWImagery.load().then(i => { if (i.job) IMG = i; drawMap(); });
   try { const o = await getJSON('/fc/obs?days=1', { timeout: 20000 }); HERE = o.here; drawMap(); } catch (e) {}
 })();
 

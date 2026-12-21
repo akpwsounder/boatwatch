@@ -519,6 +519,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if self.path.startswith("/help"):
             body, ctype = web_file("help.html")
+        elif self.path == "/map":
+            body, ctype = web_file("map.html")
         elif self.path.startswith("/forecast"):
             body, ctype = web_file("forecast.html")
         elif self.path.startswith("/fc/data"):

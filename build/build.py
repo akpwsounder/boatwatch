@@ -117,19 +117,25 @@ print("Built phone-tablet/bw-tablet-setup.py, version %s (%d KB)" % (VERSION, le
 # ---- BoatWatch Pi's Forecasts page: the phone's page with its style and scripts inside it,
 # so the Pi needs only one extra file next to bw-pi.py
 web = DATA["WEB"]
-page = web["forecast.html"]
-for tag, name in (('<link rel="stylesheet" href="/web/dash.css">', "dash.css"),):
-    page = page.replace(tag, "<style>\n" + web[name] + "</style>")
-for name in ("pws-map.js", "forecast.js"):
-    tag = '<script src="/web/%s"></script>' % name
-    if tag not in page:
-        raise SystemExit("forecast.html no longer loads " + name)
-    page = page.replace(tag, "<script>\n" + web[name].replace("</script", "<\\/script") + "\n</script>")
-page = page.replace('<a href="/">BoatWatch</a>', '<a href="/">BoatWatch Pi</a>')
-page = page.replace("<!DOCTYPE html>", "<!DOCTYPE html>\n<!-- BoatWatch Pi Forecasts tab, built by build/build.py from phone-tablet/src/phone/web/forecast.html, version %s -->" % VERSION, 1)
-with open(os.path.join(ROOT, "pi", "bw-pi-forecast.html"), "w", encoding="utf-8") as f:
-    f.write(page)
-print("Built pi/bw-pi-forecast.html (%d KB)" % (len(page) // 1024))
+
+
+def pi_page(name, out, scripts):
+    page = web[name]
+    page = page.replace('<link rel="stylesheet" href="/web/dash.css">', "<style>\n" + web["dash.css"] + "</style>")
+    for js in scripts:
+        tag = '<script src="/web/%s"></script>' % js
+        if tag not in page:
+            raise SystemExit(name + " no longer loads " + js)
+        page = page.replace(tag, "<script>\n" + web[js].replace("</script", "<\\/script") + "\n</script>")
+    page = page.replace(">BoatWatch</a>", ">BoatWatch Pi</a>").replace('<a href="/help">Guide</a>', "")   # the guide is for the phone version
+    page = page.replace("<!DOCTYPE html>", "<!DOCTYPE html>\n<!-- BoatWatch Pi, built by build/build.py from phone-tablet/src/phone/web/%s, version %s -->" % (name, VERSION), 1)
+    with open(os.path.join(ROOT, "pi", out), "w", encoding="utf-8") as f:
+        f.write(page)
+    print("Built pi/%s (%d KB)" % (out, len(page) // 1024))
+
+
+pi_page("forecast.html", "bw-pi-forecast.html", ("pws-map.js", "imagery.js", "common.js", "forecast.js"))
+pi_page("map.html", "bw-pi-map.html", ("pws-map.js", "imagery.js", "common.js", "map.js"))
 
 
 # ---- BoatWatch Pi's satellite imagery: the phone's imagery.py with the page script inside it

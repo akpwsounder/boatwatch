@@ -397,7 +397,7 @@ $('bLast').onclick = () => {
 };
 $('zFit').onclick = () => setZoom({fit: ZM.fit === 'track' ? 'circle' : 'track', mult: 1});
 $('zSat').onclick = () => { SAT = !SAT; try { localStorage.setItem('bwSat', SAT ? '1' : '0'); } catch (e) {} drawPlot(); };
-(function sat() { BWImagery.load().then(drawPlot); setTimeout(sat, 300000); })();   // looks for newly saved areas every 5 minutes
+(function sat() { BWImagery.load(D.anchor_live && D.anchor_at).then(drawPlot); setTimeout(sat, sat.n ? 300000 : 8000); sat.n = 1; })();   // looks for newly saved areas every 5 minutes
 $('zIn').onclick = () => setZoom({mult: ZM.mult * 2});
 $('zOut').onclick = () => setZoom({mult: ZM.mult / 2});
 zoomBtns();

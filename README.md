@@ -10,9 +10,9 @@ This is a homemade aid, not a replacement for good anchoring and keeping a watch
 |---|---|
 | `phone-tablet/` | `bw-phone-setup.py`, the installer for the phone, and `bw-tablet-setup.py`, the installer for tablets. These are the files to download. Both are built from `src/`, so don't edit them by hand. |
 | `phone-tablet/src/` | **The real code.** `phone/` has the phone scripts (wind and anchor alarms, dashboard server, GPS and compass, watchdog), `phone/settings.py` every adjustable setting with its default and range, `phone/web/` the dashboard page (`dash.html`, `dash.css`, `dash.js`) and guide, `tablet/` the tablet scripts, `icons/` the button icons, `installer.py` what the installer does, and `VERSION` the version number. |
-| `pi/` | **BoatWatch Pi**, the standalone Raspberry Pi version: `bw-pi.py` runs on the Pi, and `bw-pi-link-setup.py` sets up a phone or tablet to follow it. `bw-pi-forecast.html` is the Forecasts tab, kept in the same folder as `bw-pi.py` (built from the phone's page by `build.py`). `bw-pi-imagery.py` is the satellite imagery, also kept there and built from the phone's `imagery.py`. Not yet run on real hardware. |
+| `pi/` | **BoatWatch Pi**, the standalone Raspberry Pi version: `bw-pi.py` runs on the Pi, and `bw-pi-link-setup.py` sets up a phone or tablet to follow it. `bw-pi-forecast.html` is the Forecasts tab, kept in the same folder as `bw-pi.py` (built from the phone's page by `build.py`). `bw-pi-map.html` is the Map tab. `bw-pi-imagery.py` is the satellite imagery, also kept there and built from the phone's `imagery.py`. Not yet run on real hardware. |
 | `tools/` | `bw-tool-forecast-check.py`, run on a computer to compare your wind logs with NWS marine forecasts. |
-| `build/` | `build.py` packs `phone-tablet/src/` into the two installers and builds `pi/bw-pi-forecast.html` and `pi/bw-pi-imagery.py`. `make_map.py` made the Forecasts tab's shoreline. After any change in `src/`, run `python build/build.py`. (This folder is not the `dev` branch.) |
+| `build/` | `build.py` packs `phone-tablet/src/` into the two installers and builds `pi/bw-pi-forecast.html`, `pi/bw-pi-map.html` and `pi/bw-pi-imagery.py`. `make_map.py` made the Forecasts tab's shoreline. After any change in `src/`, run `python build/build.py`. (This folder is not the `dev` branch.) |
 | `CHANGELOG.md` | Every version and what changed, newest first. |
 
 ## Branches: tested and testing
@@ -58,7 +58,7 @@ yes | pkg upgrade; pkg install -y python termux-api curl && curl -L -o bw-phone-
    The first line stops any running alarms and the dashboard so the update can replace them. On a new phone it does nothing. The second line updates Termux, installs Python, and downloads and runs the newest installer from GitHub.
 3. Wait. The first time, Termux tests its download mirrors before it updates, which can take a few minutes. If it asks about a configuration file, press Enter. If a pop-up asks for storage access, tap Allow.
 4. It's done when it says **BoatWatch is installed (version ...)**. Check the version matches the newest one in `CHANGELOG.md`.
-5. Tap **Boat-Watch** and start your alarms again. **Anchor at last spot** puts the anchor alarm back where it was. On a new phone, add the Boat-Watch and Silence-All buttons first (long-press the home screen, Widgets, Termux:Widget, tasks/), then run **Setup and tools > Run system check**.
+5. Tap **Boat-Watch** and start your alarms again. **Anchor at last spot** puts the anchor alarm back where it was. On a new phone, add the Boat-Watch and Silence-All buttons first (long-press the home screen, Widgets, Termux:Widget, tasks/), then run **the three lines (Setup and tools) > Run system check**.
 
 If it sits on the same line for more than about 5 minutes, press CTRL then c, run `termux-change-repo`, choose a mirror group near you, and paste the two lines again.
 

@@ -154,7 +154,7 @@ def phone():
     print("BoatWatch is installed (version %s)." % VERSION)
     print("Add four buttons to your home screen: long-press > Widgets > Termux:Widget,")
     print("open tasks/ and choose Boat-Watch, then again for Silence-All, Drop-Anchor and Anchor-Fit.")
-    print("Tap Boat-Watch to open the dashboard, then Setup and tools > Run system check.")
+    print("Tap Boat-Watch to open the dashboard, then the three lines (Setup and tools) > Run system check.")
 
 def tablet():
     open(os.path.join(H, "tablet_watch.py"), "w").write(TABLET)

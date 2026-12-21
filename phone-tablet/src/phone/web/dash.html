@@ -2,7 +2,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BoatWatch</title>
 <link rel="stylesheet" href="/web/dash.css"></head><body>
-<nav class="tabs"><a href="/" class="on">BoatWatch</a><a href="/forecast">Forecasts</a></nav>
+<nav class="tabs"><a href="/" class="on">BoatWatch</a><a href="/forecast">Forecasts</a><a href="/map">Map</a><a href="/help">Guide</a><a href="/setup" class="menu" aria-label="Setup and tools" title="Setup and tools"><i></i><i></i><i></i></a></nav>
+<script>if (location.pathname.startsWith('/setup')) {   // the same page, showing only Setup and tools
+  document.body.classList.add('setup'); document.title = 'BoatWatch setup';
+  document.querySelector('.tabs .on').classList.remove('on'); document.querySelector('.tabs .menu').classList.add('on');
+}</script>
 <section class="top ctl">
  <div class="toprow"><div class="tile" id="kA" style="flex:1"><span>Last update</span><b id="tAge">--</b><span id="tAgeSub"></span></div>
   <div class="topbtns"><button class="stop" id="bStopAll">Stop all alarms</button></div></div>
@@ -67,7 +71,7 @@
   <div class="legend" style="margin-top:-4px"><span><span class="sw" style="background:var(--ink)"></span>air</span><span><span class="sw" style="background:var(--gust)"></span>dew point</span><span>Lines close together: fog likely</span></div>
  </section>
 <section class="card grp g-tools ctl in">
- <details><summary style="min-height:44px;line-height:44px;cursor:pointer;color:var(--mute)">Setup and tools</summary>
+ <h1 class="gh">Setup and tools</h1>
   <div class="ctlmsg" aria-live="polite"></div>
   <div class="row"><button id="bFix">Fix-IP</button><button id="bBak">Backup</button><button id="bTest">Test alarm</button></div>
   <h2>Calibrate compass <span id="curCal"></span></h2>
@@ -89,8 +93,6 @@
   <h2>Shut down</h2>
   <p class="advwarn">Turns off everything: the wind and anchor alarms, the watchdog and this dashboard. Nothing will warn you of wind, dragging or a dead battery until you start it again.</p>
   <div class="row"><button class="stop" id="bShutdown">Shut down BoatWatch</button></div>
- </details>
- <p style="margin:6px 4px 2px;font-size:14px"><a href="/help" style="color:#7cc4ff">Guide and checklists</a></p>
 </section>
 </main>
 <script src="/web/imagery.js"></script>
