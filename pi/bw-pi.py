@@ -37,6 +37,10 @@ the rode fine-tune it, and "Rope length" corrects for stretch.
 Shore alerts (optional): a Meshtastic radio on USB sends alarm messages to a
 second Meshtastic radio you carry ashore. No internet needed.
 
+Forecasts tab (http://192.168.50.1:8080/forecast): needs bw-pi-forecast.html in the same
+folder as this script. The page downloads forecasts in the phone or tablet's browser while
+it has service and keeps them here, and scores the weather models against the wind log.
+
 Battery (optional): a Victron Smart Battery Sense on the battery switch common
 post. The Pi reads its Bluetooth "Instant Readout" broadcast, so no pairing and
 no wiring to the Pi. Needs: pip install victron-ble, plus BATTERY_MAC and
@@ -87,10 +91,17 @@ MAG_VARIATION = 16.0       # degrees, east positive; used only if no device on t
 SOURCE_SWITCH_S = 5        # use another device's GPS or heading if the current one goes quiet this long
 N2K_ADDRESS = 200          # preferred network address; moves to a free one if another device has it
 SEND_STALE_S = 60          # stop sending wind or weather if the WS3900 hasn't reported for this long
-VERSION = "bw-pi.py 15"
+VERSION = "bw-pi.py 16"
 MESH_PORT = None           # Meshtastic radio's port; None = find the RAK radio automatically
 MESH_REPEAT_MIN = 5        # repeat shore alerts this often while an alarm is still sounding
 MESH_STATUS_MIN = 60       # "all OK" message to shore this often; 0 turns it off
+
+# Forecasts tab
+FC_PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bw-pi-forecast.html")
+FC_FILE = os.path.expanduser("~/bw-pi/forecasts.json")   # what the Forecasts page downloaded
+FC_SCORE_DAYS = 7          # days of wind log used to score the models
+SENSOR_HEIGHT_M = 3.0      # WS3900 height above the water; forecasts are for 10 m
+FC_MAX_BYTES = 8 * 1024 * 1024
 
 # Victron Smart Battery Sense (optional). Leave BATTERY_MAC empty to skip it.
 BATTERY_MAC = ""           # like "C1:23:45:67:89:AB", from VictronConnect
@@ -742,6 +753,92 @@ def status():
     return d
 
 
+
+# ---- Forecasts tab: keep what the page downloaded, and hourly readings for scoring models
+def fc_save(body):
+    if len(body) > FC_MAX_BYTES:
+        return "Too much forecast data to keep (%d KB). Remove some points and try again." % (len(body) // 1024)
+    try:
+        if not isinstance(json.loads(body), dict):
+            raise ValueError
+    except ValueError:
+        return "Forecast data was damaged on the way, not saved. Try again."
+    os.makedirs(os.path.dirname(FC_FILE), exist_ok=True)
+    with open(FC_FILE + ".tmp", "wb") as f:
+        f.write(body)
+    os.replace(FC_FILE + ".tmp", FC_FILE)
+    return "Saved"
+
+
+def fc_data():
+    try:
+        with open(FC_FILE, "rb") as f:
+            return f.read()
+    except OSError:
+        return b"{}"
+
+
+def height_factor(h):
+    """Wind at 10 m from wind at h m over open water (log wind profile, roughness 0.2 mm)."""
+    return math.log(10 / 0.0002) / math.log(max(h, 0.1) / 0.0002)
+
+
+def fc_obs(days=None):
+    """Hourly wind from the wind log: mean wind, top gust, mean direction, scaled to 10 m.
+    Readings marked approximate (turning, rolling) or with no position are left out."""
+    days = days or FC_SCORE_DAYS
+    cutoff = time.time() - days * 86400
+    k = height_factor(SENSOR_HEIGHT_M)
+    hours, skipped = {}, 0
+    for p in sorted(glob.glob(os.path.join(LOG_DIR, "wind-*.csv"))):
+        if os.path.getmtime(p) < cutoff:
+            continue
+        try:
+            with open(p) as f:
+                head = f.readline().strip().split(",")
+                for line in f:
+                    r = dict(zip(head, line.rstrip("\n").split(",")))
+                    try:
+                        t = time.mktime(time.strptime(r["time"], "%Y-%m-%d %H:%M:%S"))
+                    except (KeyError, ValueError):
+                        continue
+                    if t < cutoff or r.get("true_wind_note"):
+                        continue
+                    def num(key):
+                        try:
+                            return float(r.get(key) or "x")
+                        except ValueError:
+                            return None
+                    kt, g, d = num("true_wind_kt"), num("true_gust_kt"), num("true_wind_dir")
+                    if kt is None:
+                        kt, g = num("wind_kt"), num("gust_kt")
+                    la, lo = num("lat"), num("lon")
+                    if kt is None or la is None or lo is None:
+                        skipped += 1
+                        continue
+                    hours.setdefault(int(t // 3600 * 3600), []).append((la, lo, kt, g, d))
+        except OSError:
+            pass
+    out = []
+    for h in sorted(hours):
+        s = hours[h]
+        if len(s) < 10:
+            continue
+        gs = [x[3] for x in s if x[3] is not None]
+        ds = [(x[2], x[4]) for x in s if x[4] is not None and x[2] > 0]
+        d = None
+        if ds:
+            sx = sum(w * math.sin(math.radians(a)) for w, a in ds)
+            cy = sum(w * math.cos(math.radians(a)) for w, a in ds)
+            d = round(math.degrees(math.atan2(sx, cy)) % 360) if (sx or cy) else None
+        out.append([h, round(sum(x[0] for x in s) / len(s), 4), round(sum(x[1] for x in s) / len(s), 4),
+                    round(sum(x[2] for x in s) / len(s) * k, 1), round(max(gs) * k, 1) if gs else None, d, len(s)])
+    with lock:
+        here = {"lat": state["lat"], "lon": state["lon"]} if state["lat"] is not None else None
+    return {"hours": out, "days": days, "height_m": SENSOR_HEIGHT_M, "factor": round(k, 3),
+            "skipped_house": 0, "skipped_no_position": skipped, "here": here, "device": "pi"}
+
+
 class Handler(BaseHTTPRequestHandler):
     def reply(self, body, ctype="application/json"):
         self.send_response(200)
@@ -751,7 +848,15 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
-        body = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()
+        raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if self.path.startswith("/fc/save"):  # the Forecasts page keeping what it downloaded
+            try:
+                msg = fc_save(raw)
+            except OSError as e:
+                msg = "Could not save: %s" % e
+            self.reply(json.dumps({"msg": msg}).encode())
+            return
+        body = raw.decode(errors="ignore")
         f = {k: v[0] for k, v in parse_qs(body).items()}
         if self.path.startswith("/cmd"):  # dashboard buttons
             with lock:
@@ -783,6 +888,22 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(json.dumps(status()).encode())
         elif self.path.startswith("/check"):
             self.reply(json.dumps(system_check()).encode())
+        elif self.path.startswith("/forecast"):
+            try:
+                with open(FC_PAGE, "rb") as f:
+                    self.reply(f.read(), "text/html; charset=utf-8")
+            except OSError:
+                self.reply(b"The Forecasts page is missing. Download bw-pi-forecast.html into the same folder as bw-pi.py "
+                           b"(build guide step D1).", "text/plain; charset=utf-8")
+        elif self.path.startswith("/fc/data"):
+            self.reply(fc_data())
+        elif self.path.startswith("/fc/obs"):
+            q = parse_qs(self.path.partition("?")[2])
+            try:
+                days = int(q["days"][0])
+            except (KeyError, ValueError):
+                days = None
+            self.reply(json.dumps(fc_obs(days), separators=(",", ":")).encode())
         else:
             self.reply(PAGE.encode(), "text/html")
 
@@ -1259,6 +1380,7 @@ button.on{background:#1565c0;font-weight:bold}button.stop{background:#4a2020}
 #msg{min-height:22px;color:#fc6;margin-top:8px}svg{display:block;margin:8px auto}
 table{width:100%;border-collapse:collapse}td{padding:6px;border-bottom:1px solid #333}
 </style></head><body>
+<div style="display:flex;gap:6px;margin:-4px 0 10px"><a href="/" style="flex:1;text-align:center;padding:12px;border-radius:10px 10px 0 0;background:#222;color:#eee;font-weight:bold;text-decoration:none;border-top:3px solid #1565c0">BoatWatch Pi</a><a href="/forecast" style="flex:1;text-align:center;padding:12px;border-radius:10px 10px 0 0;background:#1a1a1a;color:#9ab;font-weight:bold;text-decoration:none">Forecasts</a></div>
 <div id="banner">Connecting...</div>
 <button id="silence" onclick="cmd('silence')">SILENCE</button>
 <div id="msg"></div>
