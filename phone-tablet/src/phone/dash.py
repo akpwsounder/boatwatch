@@ -432,7 +432,7 @@ def control(f):
     if a == "silence":
         for n in ("wind_ack", "anchor_ack", "watchdog_ack"):
             open(os.path.join(H, n), "w").close()
-        return "Alarms silenced"
+        return "Silenced what was sounding. Other alarms stay on"
     if a == "radius_fit":
         if not anchor_on() or readf(".anchor_radius") is None:
             return "Anchor alarm is not running"

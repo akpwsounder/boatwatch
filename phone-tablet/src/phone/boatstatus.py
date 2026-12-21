@@ -39,6 +39,14 @@ def sound_alarm(nid, title, spoken, reason, ack, first_round):
     session_volume(settings.get("alarm_volume"))   # undo anything that raised it, before speaking
     run("termux-tts-speak", "-s", "ALARM", spoken + " " + reason)
 
+RECENT_SEC = 300
+
+def silence_counts(alarming, last_sounded):
+    """Silence-All reaches every alarm, but only quiets one that is alarming or sounded in the
+    last 5 minutes (a gust can pass before you reach the phone). Otherwise silencing a gust
+    would also mute dragging, or an alarm started later."""
+    return alarming or time.time() - last_sounded < RECENT_SEC
+
 NAMES = ["wind", "anchor"]
 
 def _path(name):

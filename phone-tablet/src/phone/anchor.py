@@ -140,6 +140,7 @@ poor_acc_ft = None       # accuracy of the latest fix, when it was too poor to u
 quiet_until = 0
 rounds = 0
 alarming = False
+last_sounded = 0         # when this alarm last sounded, so Silence-All leaves it on if it wasn't
 max_d = 0
 first_fix = fix
 status("Anchor waiting", "Waiting for GPS. Radius %d ft" % radius_ft)
@@ -149,6 +150,9 @@ def check_ack(quiet_until, rounds):
     because a read with no signal can take up to a minute."""
     if os.path.exists(ACK):
         os.remove(ACK)
+        if not boatstatus.silence_counts(alarming, last_sounded):
+            print("Silence ignored: the anchor alarm wasn't sounding, so it stays on", flush=True)
+            return quiet_until, rounds
         boatstatus.alarm_state(STATE, None)
         run("termux-notification-remove", "anchoralarm")
         snooze = settings.get("anchor_snooze_min")
@@ -209,6 +213,7 @@ while True:
         boatstatus.alarm_state(STATE, reason)
         alarming = True
         boatstatus.sound_alarm("anchoralarm", "ANCHOR ALARM", "Anchor alarm.", reason, ACK, rounds == 0)
+        last_sounded = time.time()
         rounds += 1
         if rounds >= settings.get("anchor_rounds"):
             rounds = 0

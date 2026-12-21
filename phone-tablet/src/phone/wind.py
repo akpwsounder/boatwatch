@@ -101,6 +101,7 @@ def alarm_loop():
     quiet_until = 0
     rounds = 0
     alarming = False
+    last_sounded = 0
     while True:
         time.sleep(3)
         if not MONITOR:
@@ -108,6 +109,9 @@ def alarm_loop():
         read_limits()
         if os.path.exists(ACK):
             os.remove(ACK)
+            if not boatstatus.silence_counts(alarming, last_sounded):
+                print("Silence ignored: the wind alarm wasn't sounding, so it stays on", flush=True)
+                continue
             boatstatus.alarm_state(STATE, None)
             quiet_until = time.time() + settings.get("wind_snooze_min") * 60
             rounds = 0
@@ -138,6 +142,7 @@ def alarm_loop():
         boatstatus.alarm_state(STATE, reason)
         alarming = True
         boatstatus.sound_alarm("windalarm", "WIND ALARM", "Wind alarm.", reason, ACK, rounds == 0)
+        last_sounded = time.time()
         rounds += 1
         if rounds >= settings.get("wind_rounds"):
             rounds = 0

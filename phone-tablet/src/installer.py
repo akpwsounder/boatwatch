@@ -92,7 +92,7 @@ def phone():
         "for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null localhost:8081/status && break; sleep 0.5; done\n"
         "termux-open-url http://localhost:8081\n")
     icon("Boat-Watch", task=True)
-    btn(os.path.join(TK, "Silence-All"), "touch ~/wind_ack ~/anchor_ack ~/watchdog_ack\ntermux-toast 'Alarms silenced'\n")
+    btn(os.path.join(TK, "Silence-All"), "touch ~/wind_ack ~/anchor_ack ~/watchdog_ack\ntermux-toast 'Silenced what was sounding. Other alarms stay on'\n")
     icon("Silence-All", task=True)
     # Drop-Anchor: one tap as the anchor goes down. Marks the GPS position with a wide
     # temporary radius; set the real radius in the dashboard after backing down.
