@@ -65,9 +65,9 @@ BUTTON_PIN = 27            # GPIO27, physical pin 13
 RODE_PIN_A = 5             # GPIO5, physical pin 29: the sensor a magnet reaches first when paying out
 RODE_PIN_B = 6             # GPIO6, physical pin 31: the second sensor
 RODE_MAGNETS = 4           # magnets on the drum side plate, evenly spaced
-# The drum: Lone Star GX3. Measure yours and put the numbers here (inches).
-DRUM_CORE_IN = 4.0         # diameter of the bare drum between the side plates (MEASURE)
-DRUM_WIDTH_IN = 7.0        # inside width between the side plates (MEASURE)
+# The drum: Lone Star GX3, from its fit-up drawing (inches). Check with a tape if you can.
+DRUM_CORE_IN = 0.98        # rope winds on the 25 mm stainless spool shaft
+DRUM_WIDTH_IN = 10.1       # inside width between the side plates: 10.6 in outside (GX3 drawing) less two 6 mm plates
 DRUM_FLANGE_IN = 11.8      # side plate diameter (300 mm)
 # The rode, in the order it pays out (outermost on the drum first): name, feet, diameter in inches
 RODE = [("chain", 30.0, 0.375),     # 3/8 chain
@@ -87,7 +87,7 @@ MAG_VARIATION = 16.0       # degrees, east positive; used only if no device on t
 SOURCE_SWITCH_S = 5        # use another device's GPS or heading if the current one goes quiet this long
 N2K_ADDRESS = 200          # preferred network address; moves to a free one if another device has it
 SEND_STALE_S = 60          # stop sending wind or weather if the WS3900 hasn't reported for this long
-VERSION = "bw-pi.py 14"
+VERSION = "bw-pi.py 15"
 MESH_PORT = None           # Meshtastic radio's port; None = find the RAK radio automatically
 MESH_REPEAT_MIN = 5        # repeat shore alerts this often while an alarm is still sounding
 MESH_STATUS_MIN = 60       # "all OK" message to shore this often; 0 turns it off
