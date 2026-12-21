@@ -58,7 +58,8 @@ select.msel{font-size:16px;padding:8px 10px;border-radius:8px;background:var(--b
 </section>
 
 <section class="card best ctl">
- <h1 class="gh">Model for the next 3 days</h1>
+ <h1 class="gh" id="bestTitle">Model for the next 3 days</h1>
+ <div class="row" style="align-items:center"><span style="color:var(--mute);font-size:14px">Look ahead:</span><button data-range="3">3 days</button><button data-range="5">5 days</button><button data-range="7">7 days</button></div>
  <div id="bestBox"><div class="note">Picked by comparing what each model forecast over the last 7 days with what the buoys and weather stations measured. Done with each download.</div></div>
 </section>
 
@@ -77,6 +78,7 @@ select.msel{font-size:16px;padding:8px 10px;border-radius:8px;background:var(--b
  <h1 class="gh" id="ptTitle">Point</h1>
  <div class="row" style="align-items:center"><label for="mSel" style="color:var(--mute);font-size:14px">Model:</label><select id="mSel" class="msel"></select></div>
  <div class="row" id="wgBtns"><button data-v="ws" class="on">Wind</button><button data-v="wg">Gusts</button></div>
+ <div class="row" style="align-items:center"><span style="color:var(--mute);font-size:14px">Look ahead:</span><button data-range="3">3 days</button><button data-range="5">5 days</button><button data-range="7">7 days</button></div>
  <h2 id="chTitle">Wind, kt, next 3 days</h2>
  <div class="ts big"><svg class="f" id="chW"></svg></div>
  <div class="legend" id="lgW"></div>
@@ -85,7 +87,7 @@ select.msel{font-size:16px;padding:8px 10px;border-radius:8px;background:var(--b
  <div class="ts"><svg class="f" id="chV"></svg></div>
  <div class="legend" id="lgV"></div>
  <div class="tip" id="tipV"></div>
- <details style="margin-top:8px"><summary style="min-height:44px;line-height:44px;cursor:pointer;color:var(--mute)">Table, every 3 hours</summary><div id="ptTable"></div></details>
+ <details style="margin-top:8px"><summary style="min-height:44px;line-height:44px;cursor:pointer;color:var(--mute)" id="ptTabTitle">Table, every 3 hours</summary><div id="ptTable"></div></details>
  <div class="note" id="ptNote"></div>
 </section>
 

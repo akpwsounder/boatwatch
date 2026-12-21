@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- BoatWatch Pi, built by build/build.py from phone-tablet/src/phone/web/forecast.html, version 2026-12-21f --><html lang="en"><head><meta charset="utf-8">
+<!-- BoatWatch Pi, built by build/build.py from phone-tablet/src/phone/web/forecast.html, version 2026-12-21g --><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BoatWatch forecasts</title>
 <style>
@@ -140,7 +140,8 @@ select.msel{font-size:16px;padding:8px 10px;border-radius:8px;background:var(--b
 </section>
 
 <section class="card best ctl">
- <h1 class="gh">Model for the next 3 days</h1>
+ <h1 class="gh" id="bestTitle">Model for the next 3 days</h1>
+ <div class="row" style="align-items:center"><span style="color:var(--mute);font-size:14px">Look ahead:</span><button data-range="3">3 days</button><button data-range="5">5 days</button><button data-range="7">7 days</button></div>
  <div id="bestBox"><div class="note">Picked by comparing what each model forecast over the last 7 days with what the buoys and weather stations measured. Done with each download.</div></div>
 </section>
 
@@ -159,6 +160,7 @@ select.msel{font-size:16px;padding:8px 10px;border-radius:8px;background:var(--b
  <h1 class="gh" id="ptTitle">Point</h1>
  <div class="row" style="align-items:center"><label for="mSel" style="color:var(--mute);font-size:14px">Model:</label><select id="mSel" class="msel"></select></div>
  <div class="row" id="wgBtns"><button data-v="ws" class="on">Wind</button><button data-v="wg">Gusts</button></div>
+ <div class="row" style="align-items:center"><span style="color:var(--mute);font-size:14px">Look ahead:</span><button data-range="3">3 days</button><button data-range="5">5 days</button><button data-range="7">7 days</button></div>
  <h2 id="chTitle">Wind, kt, next 3 days</h2>
  <div class="ts big"><svg class="f" id="chW"></svg></div>
  <div class="legend" id="lgW"></div>
@@ -167,7 +169,7 @@ select.msel{font-size:16px;padding:8px 10px;border-radius:8px;background:var(--b
  <div class="ts"><svg class="f" id="chV"></svg></div>
  <div class="legend" id="lgV"></div>
  <div class="tip" id="tipV"></div>
- <details style="margin-top:8px"><summary style="min-height:44px;line-height:44px;cursor:pointer;color:var(--mute)">Table, every 3 hours</summary><div id="ptTable"></div></details>
+ <details style="margin-top:8px"><summary style="min-height:44px;line-height:44px;cursor:pointer;color:var(--mute)" id="ptTabTitle">Table, every 3 hours</summary><div id="ptTable"></div></details>
  <div class="note" id="ptNote"></div>
 </section>
 
@@ -474,6 +476,7 @@ const MODELS = [
   ['ncep_rrfs_north_america', 'RRFS 3 km (NOAA)'],
   ['icon_global', 'ICON (Germany)'],
   ['gem_regional', 'GEM Regional (Canada)'],
+  ['gem_global', 'GEM Global (Canada)'],
   ['ukmo_global_deterministic_10km', 'UK Met Office'],
 ];
 const MNAME = Object.fromEntries(MODELS);
@@ -481,7 +484,9 @@ const DEFAULT_MODEL = 'ecmwf_ifs';
 const DEFAULT_ZONES = [711, 712, 715, 716, 720, 721, 722, 723, 724, 725, 726];
 const CWF_OFFICES = ['AER', 'ALU'];   // Coastal Waters Forecasts from Anchorage
 const MAX_POINTS = 12;
-const HOURS = 72;                     // the 3-day window
+const RANGES = [3, 5, 7];             // days to look ahead: 3 for a weekend, 5 or 7 for a longer trip
+let RANGE = 3;                        // the one picked, remembered on each screen
+try { const r = +localStorage.getItem('bwFcRange'); if (RANGES.includes(r)) RANGE = r; } catch (e) {}
 const MIN_SCORE_HOURS = 24;           // hours of readings needed before a model is picked
 const KMH_TO_KT = 1 / 1.852, M_TO_FT = 3.28084;
 const C_MAIN = '#338ced', C_NWS = '#e76624';
@@ -585,7 +590,7 @@ async function getModel(model, pts) {
   const q = new URLSearchParams({
     latitude: pts.map(p => p.lat.toFixed(4)).join(','), longitude: pts.map(p => p.lon.toFixed(4)).join(','),
     hourly: 'wind_speed_10m,wind_gusts_10m,wind_direction_10m', wind_speed_unit: 'kn',
-    forecast_days: '4', timeformat: 'unixtime', timezone: 'GMT', models: model });
+    forecast_days: '8', timeformat: 'unixtime', timezone: 'GMT', models: model });
   let j = await getJSON(OM + '?' + q);
   j = Array.isArray(j) ? j : [j];
   return j.map(x => {
@@ -599,7 +604,7 @@ async function getWaves(pts) {
   const q = new URLSearchParams({
     latitude: pts.map(p => p.lat.toFixed(4)).join(','), longitude: pts.map(p => p.lon.toFixed(4)).join(','),
     hourly: 'wave_height,wave_period,wave_direction', length_unit: 'imperial',
-    forecast_days: '4', timeformat: 'unixtime', timezone: 'GMT' });
+    forecast_days: '8', timeformat: 'unixtime', timezone: 'GMT' });
   let j = await getJSON(OM_MARINE + '?' + q);
   j = Array.isArray(j) ? j : [j];
   return j.map(x => compact(x.hourly, [['h', 'wave_height'], ['p', 'wave_period'], ['d', 'wave_direction']]));
@@ -634,7 +639,7 @@ async function getNwsPoint(p) {
   const g = (await nwsJSON(url)).properties;
   const ws = gridHours(g.windSpeed, unitConv(g.windSpeed)), wg = gridHours(g.windGust, unitConv(g.windGust));
   const wd = gridHours(g.windDirection, v => v), wv = gridHours(g.waveHeight, unitConv(g.waveHeight));
-  const t = Object.keys(ws).map(Number).filter(x => x >= now() - 3600).sort((a, b) => a - b).slice(0, 96);
+  const t = Object.keys(ws).map(Number).filter(x => x >= now() - 3600).sort((a, b) => a - b).slice(0, 170);
   if (!t.length) throw new Error('NWS has no wind forecast for this spot');
   return { t, ws: t.map(x => r1(ws[x])), wg: t.map(x => r1(wg[x])), wd: t.map(x => wd[x] == null ? null : Math.round(wd[x])),
            h: t.map(x => r1(wv[x])), updated: g.updateTime || null };
@@ -685,7 +690,7 @@ async function getZones(wanted) {
 }
 
 // ---------------------------------------------------------------- scoring the models
-// Each model's forecasts from 1, 2 and 3 days ahead (Open-Meteo keeps them) are compared with
+// Each model's forecasts from 1 to 7 days ahead (Open-Meteo keeps them) are compared with
 // what buoys and weather stations measured over the last week (National Weather Service feed),
 // and with the boat's own Ecowitt when it has enough hours. Only hours where every model had a
 // forecast count, so no model gets an easier test than another.
@@ -704,7 +709,7 @@ const STATIONS = [
 const DEFAULT_OFF = ['MRKA2', 'PILA2', 'MDXA2'];   // local gap winds or outside the sound: tick them if they matter to a trip
 const OBS_DAYS = 7;                   // about as far back as the NWS feed goes
 const STRONG_KT = 15;
-const LEADS = [1, 2, 3];
+const LEADS = [1, 2, 3, 4, 5, 6, 7];
 const heightFactor = h => h ? Math.log(10 / 0.0002) / Math.log(h / 0.0002) : 1;   // same as the phone uses for the Ecowitt
 
 // Hourly wind at one station: [hour start, mean kt, top gust, how far into the hour the readings centered]
@@ -737,10 +742,10 @@ async function getPast(model, sts, days) {
   return Array.isArray(j) ? j : [j];
 }
 // Errors for every model at one station. past: {model: hourly forecasts there}
-// Returns {model: [day 1, day 2, day 3]}, each {n, e, b, g, sn, sb} or null: hours, average error, bias
+// Returns {model: [day 1 ... day 7]}, each {n, e, b, g, sn, sb} or null: hours, average error, bias
 // (+ = measured more than forecast), gust error, and the bias in hours that blew STRONG_KT or more.
 function scoreStation(hours, past) {
-  const out = {}; for (const m in past) out[m] = [null, null, null];
+  const out = {}; for (const m in past) out[m] = LEADS.map(() => null);
   for (const L of LEADS) {
     const F = {}, G = {};
     for (const m in past) {
@@ -798,9 +803,10 @@ async function scoreModels() {
 // to the average model there, so a windy station doesn't drown out a calm one.
 function summary(only) {
   const S = B.score, sts = S ? S.stations.filter(s => only ? s.id === only : !B.st_off.includes(s.id)) : [];
+  const ds = LEADS.slice(0, RANGE).map(L => L - 1);      // only the days in the picked range count
   const mean = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : null;
-  const rows = MODELS.map(([model]) => ({ model, day: [null, null, null], rel: [null, null, null] }));
-  for (const L of [0, 1, 2]) {
+  const rows = MODELS.map(([model]) => ({ model, day: ds.map(() => null), rel: ds.map(() => null) }));
+  for (const L of ds) {
     const acc = {};
     for (const st of sts) {
       const c = MODELS.map(([m]) => [m, st.m[m] && st.m[m][L]]).filter(x => x[1]);
@@ -813,18 +819,19 @@ function summary(only) {
     for (const r of rows) if (acc[r.model]) { r.day[L] = mean(acc[r.model].map(a => a.x.e)); r.rel[L] = mean(acc[r.model].map(a => a.rel)); }
   }
   for (const r of rows) {
-    const all = sts.flatMap(st => (st.m[r.model] || []).filter(Boolean)), have = r.rel.filter(x => x != null), sn = all.reduce((s, x) => s + x.sn, 0);
+    const all = sts.flatMap(st => (st.m[r.model] || []).slice(0, RANGE).filter(Boolean)), have = r.rel.filter(x => x != null), sn = all.reduce((s, x) => s + x.sn, 0);
     r.days = have.length; r.score = mean(have); r.err = r1(mean(r.day.filter(x => x != null)));
     r.gust = r1(mean(all.map(x => x.g).filter(x => x != null))); r.bias = r1(mean(all.map(x => x.b)));
     r.strong = sn >= 6 ? r1(all.reduce((s, x) => s + (x.sb || 0) * x.sn, 0) / sn) : null;
   }
   const full = Math.max(0, ...rows.map(r => r.days));
+  const need = Math.min(full, 6);     // ICON and UK Met Office keep 6 days of old forecasts, so 6 of 7 is enough
   const pick = f => rows.filter(r => f(r) != null).sort((a, b) => f(a) - f(b));
-  const rank = pick(r => r.days === full && full ? r.score : null);
-  rows.sort((a, b) => (a.days !== full) - (b.days !== full) || (a.score == null) - (b.score == null) || (a.score || 0) - (b.score || 0));
-  return { n: sts.length, rows, best: rank.length ? rank[0].model : null, err: rank.length ? rank[0].err : null,
+  const rank = pick(r => full && r.days >= need ? r.score : null);
+  rows.sort((a, b) => (a.days < need) - (b.days < need) || (a.score == null) - (b.score == null) || (a.score || 0) - (b.score || 0));
+  return { n: sts.length, full, rows, best: rank.length ? rank[0].model : null, err: rank.length ? rank[0].err : null,
            tie: rank.length > 1 && rank[1].score - rank[0].score < 0.05 ? rank[1].model : null,
-           byDay: [0, 1, 2].map(L => pick(r => r.rel[L])[0] || null) };
+           byDay: ds.map(L => pick(r => r.rel[L])[0] || null) };
 }
 const bestModel = () => summary().best;
 function nearStation(p) {
@@ -912,7 +919,7 @@ function lineChart(svg, t0, t1, series, band, unit) {
     if (t < t0) continue;
     if (hr === 0) h += '<line x1="' + X(t) + '" x2="' + X(t) + '" y1="' + T + '" y2="' + (T + ph) + '" stroke="var(--mute)" stroke-width="1" opacity=".5"/>'
        + '<text x="' + (X(t) + 3) + '" y="' + (Hh - 4) + '" style="fill:var(--ink)">' + DAYS[new Date(t * 1000).getDay()] + '</text>';
-    if (hr % 6 === 0 && (W > 420 || hr % 12 === 0)) h += '<text x="' + X(t) + '" y="' + (T + ph + 14) + '" text-anchor="middle">' + (H24 ? String(hr).padStart(2, '0') : (hr % 12 || 12) + (hr < 12 ? 'a' : 'p')) + '</text>';
+    if (t1 - t0 > 80 * 3600 ? hr === 12 || (W > 700 && hr % 12 === 0) : hr % 6 === 0 && (W > 420 || hr % 12 === 0)) h += '<text x="' + X(t) + '" y="' + (T + ph + 14) + '" text-anchor="middle">' + (H24 ? String(hr).padStart(2, '0') : (hr % 12 || 12) + (hr < 12 ? 'a' : 'p')) + '</text>';
   }
   if (band.length > 1) {
     const up = band.filter(b => b[2] != null), lo = up.slice().reverse();
@@ -983,7 +990,7 @@ function renderPoint() {
     $('ptNote').textContent = ''; return;
   }
   const m = mainModel(p.id), ms = om[m];
-  const t0 = Math.floor(now() / 3600) * 3600, t1 = t0 + HOURS * 3600;
+  const t0 = Math.floor(now() / 3600) * 3600, t1 = t0 + RANGE * 86400;
   const hours = []; for (let t = t0; t <= t1; t += 3600) hours.push(t);
   const nm = Object.keys(om);
   const band = hours.map(t => {
@@ -995,9 +1002,10 @@ function renderPoint() {
   const nwsPts = nwsOk ? hours.map(t => [t, seriesAt(nws, VAR, t)]) : [];
   const series = [{ name: MNAME[m], color: C_MAIN, pts: mainPts, width: 2.5 }];
   if (nwsOk && nwsPts.some(x => x[1] != null)) series.push({ name: 'NWS', color: C_NWS, pts: nwsPts, dash: '6 4' });
-  $('chTitle').textContent = (VAR === 'ws' ? 'Wind' : 'Gusts') + ', kt, next 3 days';
+  $('chTitle').textContent = (VAR === 'ws' ? 'Wind' : 'Gusts') + ', kt, next ' + RANGE + ' days';
   const geo = lineChart($('chW'), t0, t1, series, band, 'kt');
-  const lastT = ms && ms.t.length ? ms.t[ms.t.length - 1] : t0;
+  const lastT = ms ? Math.max(t0, ...ms.t.filter((t, i) => ms.ws[i] != null)) : t0;   // some models stop after 2 days
+  
   $('lgW').innerHTML = '<span><span class="sw" style="background:' + C_MAIN + '"></span>' + esc(MNAME[m]) + '</span>'
     + (series.length > 1 ? '<span><span class="sw" style="background:' + C_NWS + '"></span>NWS point forecast (dashed)</span>' : '')
     + (nm.length > 1 ? '<span><span class="sw" style="background:var(--mute);opacity:.45;height:8px"></span>range of all ' + nm.length + ' models</span>' : '');
@@ -1031,7 +1039,8 @@ function renderPoint() {
 
   // Table
   let tb = '<table class="t"><tr><th>Time</th><th>Wind</th><th>Gust</th><th>From</th><th>NWS</th><th>Waves</th></tr>';
-  for (let t = t0; t <= t1; t += 3 * 3600) {
+  const every = RANGE > 3 ? 6 : 3; $('ptTabTitle').textContent = 'Table, every ' + every + ' hours';
+  for (let t = t0; t <= t1; t += every * 3600) {
     const w = seriesAt(ms, 'ws', t), g = seriesAt(ms, 'wg', t), d = seriesAt(ms, 'wd', t);
     const nw = nwsOk ? seriesAt(nws, 'ws', t) : null, nwg = nwsOk ? seriesAt(nws, 'wg', t) : null;
     const h = seriesAt(wv, 'h', t) != null ? seriesAt(wv, 'h', t) : (nwsOk ? seriesAt(nws, 'h', t) : null);
@@ -1052,21 +1061,23 @@ function renderPoint() {
 
 // ---------------------------------------------------------------- best model, zones, age
 function renderBest() {
+  $('bestTitle').textContent = 'Model for the next ' + RANGE + ' days';
+  document.querySelectorAll('[data-range]').forEach(b => b.classList.toggle('on', +b.dataset.range === RANGE));
   const S = B.score;
   if (!S) { $('bestBox').innerHTML = '<div class="note">Not checked yet. Tap Download forecasts: it compares every model with the buoys and weather stations over the last 7 days.</div>'; return; }
   const s = summary(), f = v => v == null ? '--' : v.toFixed(1);
   let cur = 'auto'; try { cur = localStorage.getItem('bwFcModel') || 'auto'; } catch (e) {}
-  let h = '';
+  let h = s.full < Math.min(RANGE, 6) ? '<div class="note"><b>Only ' + s.full + ' days ahead have been checked.</b> Tap Download forecasts to compare the models ' + RANGE + ' days ahead.</div>' : '';
   if (s.best) {
     h += '<div class="bestname">' + esc(MNAME[s.best]) + '</div><div class="note">Closest to ' + s.n + ' station' + (s.n > 1 ? 's' : '') + ' over the last 7 days, off by ' + s.err + ' kt on average.'
       + (s.tie ? ' ' + esc(MNAME[s.tie]) + ' is nearly as good.' : '') + ' Checked ' + ago(S.at) + '.</div><div class="days">'
-      + s.byDay.map((r, i) => '<div><span>' + ['1 day', '2 days', '3 days'][i] + ' ahead</span><b>' + (r ? esc(MNAME[r.model]) : '--') + '</b><span>' + (r ? 'off by ' + f(r.day[i]) + ' kt' : '') + '</span></div>').join('') + '</div>';
-    h += '<div class="scroll"><table class="t"><tr><th>Tap to use</th><th>1 day</th><th>2 days</th><th>3 days</th><th>Gust</th><th>Bias</th><th>' + STRONG_KT + '+ kt</th></tr>';
+      + s.byDay.map((r, i) => '<div><span>' + (i + 1) + (i ? ' days' : ' day') + ' ahead</span><b>' + (r ? esc(MNAME[r.model]) : '--') + '</b><span>' + (r ? 'off by ' + f(r.day[i]) + ' kt' : '') + '</span></div>').join('') + '</div>';
+    h += '<div class="scroll"><table class="t"><tr><th>Tap to use</th><th>Bias</th><th>' + STRONG_KT + '+ kt</th>' + s.byDay.map((_, i) => '<th>' + (i + 1) + (i ? ' days' : ' day') + '</th>').join('') + '<th>Gust</th></tr>';
     const sg = v => v == null ? '--' : (v > 0 ? '+' : '') + v;
     for (const r of s.rows) {
       const nm = '<button class="use' + (cur === r.model ? ' on' : '') + '" data-use="' + r.model + '">' + esc(MNAME[r.model]) + '</button>';
-      if (S.fails[r.model] || !r.days) { h += '<tr><td>' + nm + '</td><td colspan="6" style="text-align:left;white-space:normal;color:var(--mute)">No past forecasts' + (S.fails[r.model] ? ': ' + esc(S.fails[r.model].slice(0, 60)) : ' to check') + '</td></tr>'; continue; }
-      h += '<tr class="' + (r.model === s.best ? 'win' : '') + '"><td>' + nm + '</td>' + r.day.map(d => '<td>' + f(d) + '</td>').join('') + '<td>' + f(r.gust) + '</td><td>' + sg(r.bias) + '</td><td>' + sg(r.strong) + '</td></tr>';
+      if (S.fails[r.model] || !r.days) { h += '<tr><td>' + nm + '</td><td colspan="' + (RANGE + 3) + '" style="text-align:left;white-space:normal;color:var(--mute)">No past forecasts' + (S.fails[r.model] ? ': ' + esc(S.fails[r.model].slice(0, 60)) : ' to check') + '</td></tr>'; continue; }
+      h += '<tr class="' + (r.model === s.best ? 'win' : '') + '"><td>' + nm + '</td><td>' + sg(r.bias) + '</td><td>' + sg(r.strong) + '</td>' + r.day.map(d => '<td>' + f(d) + '</td>').join('') + '<td>' + f(r.gust) + '</td></tr>';
     }
     h += '</table></div>' + (cur !== 'auto' ? '<div class="row" style="margin-top:8px"><button data-use="auto">Go back to the best model</button></div>' : '');
   } else h += '<div class="note">Tick at least one station below. Using ' + esc(MNAME[DEFAULT_MODEL]) + ' until then.</div>';
@@ -1076,11 +1087,14 @@ function renderBest() {
     h += '<div class="st"><input type="checkbox" id="st' + st.id + '" data-st="' + st.id + '"' + (B.st_off.includes(st.id) ? '' : ' checked') + '><label for="st' + st.id + '"' + (none ? ' style="color:var(--mute)"' : '') + '>' + esc(st.name)
       + '<br><span class="note" style="margin:0">' + esc(stationWords(st.id)) + '</span></label><button data-at="' + st.id + '">Map</button></div>';
   }
-  h += '<details><summary style="min-height:44px;line-height:44px;cursor:pointer;color:var(--mute)">What the numbers mean</summary><div class="note">1, 2 and 3 days are the average difference in knots between the measured wind and what the model had forecast that far ahead. Lower is better. '
-    + 'Bias + means it blew harder than forecast. The last column is the same for hours that blew ' + STRONG_KT + ' kt or more, which matters most for a go or no-go. '
-    + 'The pick weighs wind most and gusts half. A model with no forecasts kept from 2 or 3 days ahead can only win the days it has. '
+  h += '<details><summary style="min-height:44px;line-height:44px;cursor:pointer;color:var(--mute)">What the numbers mean</summary><div class="note"><p><b>1 day, 2 days and so on:</b> how many knots the forecast was off, on average, when it was made that far ahead. Lower is better. It counts misses both ways, so it tells you the size of the miss, not the direction.</p>'
+    + '<p><b>Gust:</b> the same, for gusts.</p>'
+    + '<p><b>Bias:</b> the direction of the miss. <b>+3 means it blew 3 kt harder than forecast</b>, so expect more than the chart shows. −3 means it blew 3 kt less. Near 0 means the misses went both ways and evened out, not that the model was right.</p>'
+    + '<p><b>' + STRONG_KT + '+ kt:</b> the bias for only the hours that really blew ' + STRONG_KT + ' kt or more. <b>+6 means that when it blew, it blew 6 kt harder than forecast.</b> Most models are + here, partly because these are the hours they missed. So don\'t add 6 to every forecast: read it as how badly this model can miss a blow, and leave that much room in a go or no-go. A model closer to 0 warns you better. -- means it hardly blew that hard this week.</p>'
+    + '<p>Longer ranges are less sure. If a model is off by 6 kt at 6 days, a 10 kt forecast that far out could easily be 4 or 16. Use it to see a trend, then download again as the day gets closer.</p>'
+    + '<p>The pick weighs wind most and gusts half, over the days you picked above. A model that doesn\'t look that far ahead can only win the days it has: RRFS and GEM Regional stop at about 2 days. ICON and UK Met Office have 6 of the 7 days, which is enough to be picked. '
     + 'Buoy readings are scaled from about 4 m to the 10 m that forecasts use; the lights and Middleton Island are used as reported. '
-    + 'One week is a short test, and a model that did well in this weather may not in the next, so also look at how far apart the models are on the chart.</div></details>';
+    + 'One week is a short test, and a model that did well in this weather may not in the next, so also look at how far apart the models are on the chart.</p></div></details>';
   $('bestBox').innerHTML = h;
 }
 
@@ -1116,6 +1130,10 @@ function render() {
 
 // ---------------------------------------------------------------- buttons
 function wire() {
+  document.querySelectorAll('[data-range]').forEach(b => b.onclick = () => {
+    RANGE = +b.dataset.range; try { localStorage.setItem('bwFcRange', RANGE); } catch (e) {}
+    render();
+  });
   $('bDl').onclick = download;
   $('bestBox').addEventListener('click', ev => {
     const at = ev.target.dataset.at;

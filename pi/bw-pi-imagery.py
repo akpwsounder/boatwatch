@@ -1,4 +1,4 @@
-# Built by build/build.py from phone-tablet/src/phone/imagery.py, version 2026-12-21f
+# Built by build/build.py from phone-tablet/src/phone/imagery.py, version 2026-12-21g
 """BoatWatch satellite imagery: saves the State of Alaska's 50 cm imagery around chosen
 anchorages while there's service, and serves it to the dashboard with no service.
 
