@@ -14,6 +14,34 @@ async function loadImagery() {
   clearTimeout(imgTimer);
   if (IMG.job.state === 'running') imgTimer = setTimeout(loadImagery, 1500);
 }
+// ---------------------------------------------------------------- charted depths, rocks and obstructions
+let CHART = true, chartKey = '', chartTimer = null;
+try { CHART = localStorage.getItem('bwMapChart') !== '0'; } catch (e) {}
+PAGE.chart = px => {   // its own layer over the map, only redrawn when the zoom or the squares in view change
+  const el = $('chart'), on = CHART && BWChart.ready(), zoomed = VB[2] <= 10;
+  el.setAttribute('viewBox', VB.join(' ')); $('bChart').classList.toggle('on', CHART);
+  const [la, lo] = middle(), bare = on && zoomed && !BWChart.covered(la, lo);
+  $('chartHint').innerHTML = !CHART ? '' : !BWChart.ready() ? 'Depths and rocks: not downloaded yet, see below the map.' : !zoomed ? 'Zoom in to see depths and rocks.'
+    : bare ? '<b style="color:var(--hov)">NOAA has no detailed chart here, so rocks may be missing.</b>'
+    : '<b>Depths in feet at low tide (MLLW).</b> Red: <b>+</b> rock underwater, <b>✱</b> covers and uncovers or awash, <b>△</b> above water, <b>⊖</b> obstruction, shaded: foul ground. Tap one for details.';
+  if (!on || !zoomed) { el.innerHTML = ''; chartKey = ''; return; }
+  const [n, w] = unproj(VB[0], VB[1]), [s, e] = unproj(VB[0] + VB[2], VB[1] + VB[3]), v = { s, w, n, e };
+  const all = BWChart.need(v, drawMap), key = px + '|' + BWChart.keys(v).join() + '|' + all + '|' + BWChart.info.date;
+  if (all && key === chartKey) return;
+  chartKey = key; el.innerHTML = BWChart.svg(v, x => proj(0, x)[0], y => proj(y, 0)[1], px, VB[2]);
+};
+async function loadChart() {
+  const was = BWChart.info && BWChart.info.date, i = await BWChart.load();
+  if (!i || !i.job) return;
+  $('chCard').hidden = false; const job = i.job, run = job.state === 'running';
+  $('bGetChart').textContent = i.date ? 'Update depths and rocks' : 'Download depths and rocks'; $('bGetChart').disabled = run; $('bStopChart').hidden = !run;
+  $('chProg').innerHTML = run ? 'Downloading: part ' + Math.min(job.done + 1, job.total) + ' of ' + job.total + ' (' + (job.bytes / 1e6).toFixed(1) + ' MB so far)'
+    : job.msg ? (job.state === 'error' ? '<span class="bad">' + esc(job.msg) + '</span>' : esc(job.msg)) : '';
+  $('chInfo').textContent = i.date ? 'Downloaded ' + mdate(i.date) + ': ' + i.soundings.toLocaleString() + ' depths, ' + i.hazards.toLocaleString() + ' rocks and obstructions, ' + mb(i.size) + ' on the boat device. NOAA updates its charts weekly, so update before a trip.'
+    : 'One download covers Prince William Sound, Resurrection Bay and the north Gulf. Then it shows everywhere with no service. It takes several minutes, so stay in service until it finishes.';
+  if (i.date !== was) { chartKey = ''; drawMap(); }
+  clearTimeout(chartTimer); if (run) chartTimer = setTimeout(loadChart, 2000);
+}
 async function imgCmd(o) {
   try {
     const r = await fetch('/img/cmd', { method: 'POST', body: new URLSearchParams(o) });
@@ -75,6 +103,10 @@ PAGE.extra = px => {
 };
 // Tap a saved area while zoomed out to go to it; tap anywhere else to center the map there
 PAGE.tap = (lat, lon) => {
+  if (CHART && BWChart.ready() && VB[2] <= 10) {   // a rock or obstruction within a fingertip
+    const reach = VB[2] * 6076 / $('mapbox').getBoundingClientRect().width * 20, z = BWChart.nearest(lat, lon, reach);
+    if (z) { toast(z.text); return; }
+  }
   const a = IMG.areas.find(a => lat >= a.bounds[0] && lat <= a.bounds[2] && lon >= a.bounds[1] && lon <= a.bounds[3]);
   if (a && VB[2] > a.nm * 2) { goTo(a.bounds); return; }
   const [x, y] = proj(lat, lon); VB[0] = x - VB[2] / 2; VB[1] = y - VB[3] / 2; saveView(); drawMap();
@@ -90,6 +122,8 @@ function saveHere() {
 (async function start() {
   mapInput();
   $('bSaved').onclick = () => { SAVED_ONLY = !SAVED_ONLY; $('bSaved').classList.toggle('on', SAVED_ONLY); if (SAVED_ONLY) FSAT = true; drawMap(); };
+  $('bChart').onclick = () => { CHART = !CHART; try { localStorage.setItem('bwMapChart', CHART ? '1' : '0'); } catch (e) {} drawMap(); };
+  $('bGetChart').onclick = async () => { await imgCmd({ action: 'chart' }); loadChart(); }; $('bStopChart').onclick = async () => { await imgCmd({ action: 'chart_stop' }); loadChart(); };
   $('bImg').onclick = saveHere; $('bImgStop').onclick = () => imgCmd({ action: 'stop' });
   $('imSize').onchange = () => { renderImagery(); drawMap(); }; $('imFine').onchange = renderImagery; $('bClean').onclick = cleanImagery;
   $('bBoat').onclick = () => { if (!HERE) toast('No recent GPS position on the boat device', true); else goTo([HERE.lat - 0.008, HERE.lon - 0.016, HERE.lat + 0.008, HERE.lon + 0.016]); };
@@ -104,6 +138,6 @@ function saveHere() {
   let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(drawMap, 150); });
   try { const b = await getJSON('/fc/data', { timeout: 15000 }); if (Array.isArray(b.points)) B.points = b.points; } catch (e) {}
   if (!VB) fitView('sound');
-  await loadImagery(); drawMap();
+  await loadImagery(); await loadChart(); drawMap();
   try { HERE = (await getJSON('/fc/obs?days=1', { timeout: 20000 })).here; drawMap(); } catch (e) {}
 })();

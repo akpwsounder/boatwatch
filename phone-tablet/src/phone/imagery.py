@@ -4,11 +4,14 @@ anchorages while there's service, and serves it to the dashboard with no service
 Runs on the phone (imported by dash.py) and on BoatWatch Pi (build/build.py copies it to
 pi/bw-pi-imagery.py). Tiles are kept in ~/bw-imagery, one small file each.
 
+It also keeps NOAA's charted depths, rocks and obstructions (second half of this file).
+
 The imagery is only a picture behind the swing track. Nothing here is used by the alarms.
 Imagery (c) 2020 Maxar Technologies Inc., Alaska Geospatial Office, USGS. Non-commercial use.
 Tiles are downloaded area by area for each boat's own use: don't put them in the public repo.
 """
-import http.client, json, math, os, queue, re, shutil, threading, time, urllib.parse
+import array, gzip, http.client, json, math, os, queue, re, shutil, threading, time
+import urllib.parse, urllib.request
 
 SOURCE = "https://geoportal.alaska.gov/arcgis/rest/services/ahri_2020_rgb_cache/MapServer/tile/%d/%d/%d"  # zoom, row, column
 CREDIT = "Imagery © 2020 Maxar, Alaska Geospatial Office, USGS"
@@ -284,6 +287,11 @@ def _begin(area):
 def command(f):
     """Buttons on the Forecasts tab. Returns a message."""
     a = f.get("action")
+    if a == "chart":
+        return chart_start()
+    if a == "chart_stop":
+        _chart_cancel.set()
+        return "Stopping"
     if a == "stop":
         _cancel.set()
         return "Stopping"
@@ -381,6 +389,8 @@ def web_get(path):
             return 200, b, _kind(b) or "application/octet-stream", "max-age=604800"
         return 404, b"", "text/plain", "no-store"
     path, _, query = path.partition("?")
+    if path.startswith("/img/chart"):
+        return chart_web(path)
     if path == "/img/areas":
         q = urllib.parse.parse_qs(query)
         try:
@@ -399,3 +409,260 @@ def web_post(raw):
         return {"msg": "Could not read that area. Try again."}
     except OSError as e:
         return {"msg": "Could not do that: %s" % (e.strerror or e)}
+
+
+# ---- Chart depths, rocks and obstructions ----------------------------------------------------
+# From NOAA's electronic charts (ENC Direct to GIS, public domain, not certified for navigation).
+# One download covers the whole area, so it all shows with no service. It's a picture only, like the
+# imagery: the alarms never use it. A download replaces the old data only if every layer came
+# through complete, so rocks can't quietly go missing.
+CHART_SOURCE = "https://encdirect.noaa.gov/arcgis/rest/services/encdirect"
+CHART_CREDIT = "Depths and rocks: NOAA electronic charts"
+CHART_FOLDER = os.path.expanduser("~/bw-chart")
+CHART_BOX = (59.2, -149.8, 61.4, -145.0)       # Prince William Sound, Resurrection Bay, north Gulf
+CHART_PAGE = 1000                              # most features NOAA sends at a time
+# More detailed charts first: where one exists, it's used instead of the wider one under it
+CHART_BANDS = (("enc_harbour", "Harbor"), ("enc_approach", "Approach"))
+CHART_LAYERS = (("Depth_Contour_line", "contour"), ("Sounding_point", "sounding"),
+                ("Underwater_Awash_Rock_point", "rock"), ("Obstruction_point", "obstruction"),
+                ("Wreck_point", "wreck"), ("Pile_point", "pile"), ("Land_Area_point", "islet"),
+                ("Obstruction_area", "obstruction"), ("Wreck_area", "wreck"), ("Obstruction_line", "obstruction"))
+CHART_FIELDS = ("VALDCO", "Z", "VALSOU", "WATLEV", "OBJNAM", "INFORM", "CATOBS", "CATWRK")
+SAME_ROCK_M = 60           # a wider chart's rock this close to one on the detailed chart is the same rock
+
+_chart_job = {"state": "idle"}
+_chart_cancel = threading.Event()
+_chart_meta = [None]
+
+
+def feet(m):
+    """Charted meters back to feet. NOAA cuts its feet and fathoms down to 0.1 m, so this puts back
+    at most that much and otherwise rounds to the shallow side."""
+    return None if m is None else math.floor(m * 3.28084 + 0.35)
+
+
+def chart_cell(lat, lon):
+    return int(math.floor(lat * 10 + 1e-9)), int(math.floor((lon + 180) * 5 + 1e-9))
+
+
+def _inside(lat, lon, rings):
+    """Whether a position is inside a polygon (even-odd, so holes count as outside)."""
+    hit = False
+    for r in rings:
+        for i in range(len(r) - 1):
+            (x1, y1), (x2, y2) = r[i][:2], r[i + 1][:2]
+            if (y1 > lat) != (y2 > lat) and lon < (x2 - x1) * (lat - y1) / (y2 - y1) + x1:
+                hit = not hit
+    return hit
+
+
+class _Cover:
+    """Where a set of charts exists."""
+    def __init__(self, polys):
+        self.polys = [(min(p[0] for r in g for p in r), min(p[1] for r in g for p in r),
+                       max(p[0] for r in g for p in r), max(p[1] for r in g for p in r), g) for g in polys if g]
+
+    def __contains__(self, at):
+        lat, lon = at
+        return any(w <= lon <= e and s <= lat <= n and _inside(lat, lon, g) for w, s, e, n, g in self.polys)
+
+
+def _chart_get(path, job, **q):
+    q["f"] = "json"
+    url = CHART_SOURCE + path + "?" + urllib.parse.urlencode(q)
+    err = None
+    for i in range(TRIES):
+        if _chart_cancel.is_set():
+            raise OSError("stopped")
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": AGENT, "Accept-Encoding": "gzip"})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                b = r.read()
+                job["bytes"] += len(b)
+                if r.headers.get("Content-Encoding") == "gzip":
+                    b = gzip.decompress(b)
+            j = json.loads(b)
+            if "error" in j:
+                raise OSError("NOAA's chart server answered: %s" % j["error"].get("message"))
+            return j
+        except (OSError, ValueError, http.client.HTTPException, EOFError) as e:
+            err = e
+            _chart_cancel.wait(1 + 3 * i)
+    raise OSError("no answer from NOAA's chart server (%s)" % (getattr(err, "reason", None) or err))
+
+
+def _chart_layer(service, layer, job, **more):
+    """Every feature of one layer in our area, a page at a time."""
+    s, w, n, e = CHART_BOX
+    info = _chart_get("/%s/MapServer/%d" % (service, layer), job)
+    names = [f["name"] for f in info["fields"]]
+    oid = next(f["name"] for f in info["fields"] if f["type"] == "esriFieldTypeOID")
+    q = {"where": "1=1", "geometry": "%s,%s,%s,%s" % (w, s, e, n), "geometryType": "esriGeometryEnvelope",
+         "inSR": 4326, "spatialRel": "esriSpatialRelIntersects"}
+    path = "/%s/MapServer/%d/query" % (service, layer)
+    total, got = _chart_get(path, job, returnCountOnly="true", **q)["count"], 0
+    fields = ",".join(f for f in CHART_FIELDS + ("CATCOV",) if f in names) or oid
+    while got < total:
+        page = _chart_get(path, job, outSR=4326, geometryPrecision=5, outFields=fields, orderByFields=oid,
+                          resultOffset=got, resultRecordCount=CHART_PAGE, **dict(q, **more)).get("features") or []
+        if not page:
+            break
+        got += len(page)
+        yield from page
+    if got != total:
+        raise OSError("NOAA sent %d of %d features. Try again" % (got, total))
+
+
+def _chart_words(a):
+    out = []
+    for k in ("OBJNAM", "CATOBS", "CATWRK", "INFORM"):
+        v = str(a.get(k) or "").replace("(test)", "").strip()
+        if v and v not in out:
+            out.append(v)
+    return ". ".join(out)[:120]
+
+
+def _chart_build(job):
+    """Download every layer and sort it into small squares. Returns (squares, facts about it)."""
+    cells, n = {}, {"contour": 0, "sounding": 0, "hazard": 0}
+    put = lambda c, k, v: cells.setdefault(c, {}).setdefault(k, []).append(v)
+    ix = lambda v: int(round(v * 1e5))
+    layers = []
+    for service, name in CHART_BANDS:
+        have = {x["name"]: x["id"] for x in _chart_get("/%s/MapServer" % service, job)["layers"]}
+        for suffix, kind in CHART_LAYERS:
+            if name + "." + suffix not in have:
+                raise OSError("NOAA's charts no longer have a layer called %s, so nothing was changed" % suffix)
+            layers.append((service, name, have[name + "." + suffix], suffix, kind))
+    cover = {}
+    have = {x["name"]: x["id"] for x in _chart_get("/enc_coverage/MapServer", job)["layers"]}
+    for _, name in CHART_BANDS:
+        cover[name] = [f["geometry"]["rings"] for f in _chart_layer("enc_coverage", have[name + ".Coverage_area"], job, maxAllowableOffset=0.0005)
+                       if "no coverage" not in str(f["attributes"].get("CATCOV")).lower()]
+    if not cover["Approach"]:
+        raise OSError("NOAA sent no chart outlines, so nothing was changed")
+    detailed = _Cover(cover["Harbor"])
+    near = {}                                  # hazards on the detailed charts, by position
+    job["total"] = len(layers)
+    areas_n = 0
+    for step, (service, band, layer, suffix, kind) in enumerate(layers):
+        job["done"] = step
+        wide = band == "Approach"
+        more = {"maxAllowableOffset": 0.00003} if suffix.endswith("_line") or suffix.endswith("_area") else {}
+        for f in _chart_layer(service, layer, job, **more):
+            a, g = f["attributes"], f.get("geometry") or {}
+            if kind == "contour":
+                ft = feet(a.get("VALDCO"))
+                n["contour"] += 1
+                for path in g.get("paths") or []:
+                    run, at = None, None
+                    for p, q in zip(path, path[1:]):
+                        mla, mlo = (p[1] + q[1]) / 2, (p[0] + q[0]) / 2
+                        c = None if wide and (mla, mlo) in detailed else chart_cell(mla, mlo)
+                        if c != at:
+                            run, at = None, c
+                            if c is not None:
+                                run = array.array("i", (ix(p[1]), ix(p[0])))
+                                put(c, "c", (ft, run))
+                        if run is not None:
+                            run.extend((ix(q[1]), ix(q[0])))
+            elif kind == "sounding":
+                if a.get("Z") is not None and not (wide and (g["y"], g["x"]) in detailed):
+                    put(chart_cell(g["y"], g["x"]), "s", (ix(g["y"]), ix(g["x"]), feet(a["Z"])))
+                    n["sounding"] += 1
+            elif "x" in g:
+                la, lo = g["y"], g["x"]
+                k = (int(la * 1000), int(lo * 500))
+                if not wide:
+                    near.setdefault(k, []).append((la, lo))
+                elif (la, lo) in detailed and any(
+                        math.hypot((la - b) * 111200, (lo - c) * 111200 * math.cos(math.radians(la))) < SAME_ROCK_M
+                        for i in (-1, 0, 1) for j in (-1, 0, 1) for b, c in near.get((k[0] + i, k[1] + j), ())):
+                    continue
+                put(chart_cell(la, lo), "h", (ix(la), ix(lo), kind, a.get("WATLEV"), feet(a.get("VALSOU")), _chart_words(a)))
+                n["hazard"] += 1
+            else:
+                rings = g.get("rings") or g.get("paths") or []
+                pts = [p for r in rings for p in r]
+                if not pts or (wide and all((p[1], p[0]) in detailed for p in pts)):
+                    continue
+                areas_n += 1
+                n["hazard"] += 1
+                item = (areas_n, kind, a.get("WATLEV"), feet(a.get("VALSOU")), _chart_words(a), 1 if "rings" in g else 0,
+                        [[v for p in r for v in (ix(p[1]), ix(p[0]))] for r in rings])
+                i0, j0 = chart_cell(min(p[1] for p in pts), min(p[0] for p in pts))
+                i1, j1 = chart_cell(max(p[1] for p in pts), max(p[0] for p in pts))
+                for i in range(i0, i1 + 1):
+                    for j in range(j0, j1 + 1):
+                        put((i, j), "a", item)
+    if not n["sounding"] or not n["contour"] or not n["hazard"]:
+        raise OSError("NOAA sent no depths or rocks, so nothing was changed")
+    return cells, {"v": 1, "date": int(time.time()), "contours": n["contour"], "soundings": n["sounding"],
+                   "hazards": n["hazard"], "cover": cover["Harbor"] + cover["Approach"], "credit": CHART_CREDIT}
+
+
+def _chart_run(job):
+    new, old = CHART_FOLDER + ".new", CHART_FOLDER + ".old"
+    try:
+        shutil.rmtree(new, ignore_errors=True)
+        cells, meta = _chart_build(job)
+        os.makedirs(new)
+        for (i, j), c in cells.items():
+            if "c" in c:
+                c["c"] = [[ft] + run.tolist() for ft, run in c["c"]]
+            with open(os.path.join(new, "%d_%d" % (i, j)), "w", encoding="utf-8") as f:
+                json.dump(c, f, separators=(",", ":"))
+        meta["size"] = sum(os.path.getsize(os.path.join(new, x)) for x in os.listdir(new))
+        with open(os.path.join(new, "meta.json"), "w", encoding="utf-8") as f:
+            json.dump(meta, f, separators=(",", ":"))
+        shutil.rmtree(old, ignore_errors=True)
+        if os.path.isdir(CHART_FOLDER):
+            os.replace(CHART_FOLDER, old)
+        os.replace(new, CHART_FOLDER)
+        shutil.rmtree(old, ignore_errors=True)
+        _chart_meta[0] = None
+        msg, state = "Chart saved: {:,} depths, {:,} rocks and obstructions. It shows with no service.".format(
+            meta["soundings"], meta["hazards"]), "done"
+    except Exception as e:
+        kept = " The chart you had is still there." if os.path.isdir(CHART_FOLDER) else ""
+        if _chart_cancel.is_set():
+            msg, state = "Stopped." + kept, "stopped"
+        else:
+            msg, state = "Chart not downloaded: %s.%s" % (e, kept), "error"
+        shutil.rmtree(new, ignore_errors=True)
+    job.update(state=state, msg=msg)
+
+
+def chart_start():
+    global _chart_job
+    with _lock:
+        if _chart_job["state"] == "running":
+            return "Already downloading the chart"
+        if shutil.disk_usage(os.path.expanduser("~")).free < KEEP_FREE + 100_000_000:
+            return "Not enough free storage: needs about 300 MB free."
+        _chart_cancel.clear()
+        _chart_job = {"state": "running", "done": 0, "total": len(CHART_BANDS) * len(CHART_LAYERS), "bytes": 0, "msg": ""}
+        threading.Thread(target=_chart_run, args=(_chart_job,), daemon=True).start()
+    return "Downloading depths and rocks"
+
+
+def chart_info():
+    if _chart_meta[0] is None:
+        try:
+            with open(os.path.join(CHART_FOLDER, "meta.json"), encoding="utf-8") as f:
+                _chart_meta[0] = json.load(f)
+        except (OSError, ValueError):
+            return {"job": dict(_chart_job)}
+    return dict(_chart_meta[0], job=dict(_chart_job))
+
+
+def chart_web(path):
+    """/img/chart (what's saved, progress) and /img/chart/<row>/<column> (one square)."""
+    m = re.fullmatch(r"/img/chart/(\d{1,4})/(\d{1,4})", path)
+    if not m:
+        return 200, json.dumps(chart_info(), separators=(",", ":")).encode(), "application/json", "no-store"
+    try:
+        with open(os.path.join(CHART_FOLDER, "%d_%d" % tuple(map(int, m.groups()))), "rb") as f:
+            return 200, f.read(), "application/json", "max-age=604800"
+    except OSError:
+        return 200, b"{}", "application/json", "no-store"

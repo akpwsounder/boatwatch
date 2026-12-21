@@ -120,6 +120,7 @@ function drawMap() {
   });
   if (PAGE.extra) h += PAGE.extra(px);
   svg.innerHTML = h;
+  if (PAGE.chart) PAGE.chart(px);
   // Satellite imagery once zoomed in: saved areas, and the rest straight from the state's server while there's service
   const on = FSAT && VB[2] < 25, W = box.width;
   $('mapbox').classList.toggle('deep', on && VB[2] < 5);   // the drawn shoreline is too coarse this close
@@ -135,8 +136,8 @@ function satLabel(on, s, w, n, e) {
   const near = IMG.areas.filter(a => a.complete && s < a.bounds[2] && n > a.bounds[0] && w < a.bounds[3] && e > a.bounds[1]);
   const all = near.some(a => s >= a.bounds[0] && n <= a.bounds[2] && w >= a.bounds[1] && e <= a.bounds[3]);
   b.className = 'badge' + (all ? ' ok' : near.length ? ' part' : '');
-  b.textContent = all ? 'Saved: works with no service' : SAVED_ONLY ? (near.length ? 'Showing saved areas only' : 'Nothing saved here')
-    : near.length ? 'Green square is saved, the rest is live' : 'Live, not saved: needs service';
+  b.textContent = all ? 'Satellite saved: works with no service' : SAVED_ONLY ? (near.length ? 'Showing saved satellite only' : 'No satellite saved here')
+    : near.length ? 'Satellite: green square is saved, the rest is live' : 'Satellite live, not saved: needs service';
 }
 function toMap(ev) {
   const r = $('mapbox').getBoundingClientRect();

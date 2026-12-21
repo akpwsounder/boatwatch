@@ -94,7 +94,7 @@ MAG_VARIATION = 16.0       # degrees, east positive; used only if no device on t
 SOURCE_SWITCH_S = 5        # use another device's GPS or heading if the current one goes quiet this long
 N2K_ADDRESS = 200          # preferred network address; moves to a free one if another device has it
 SEND_STALE_S = 60          # stop sending wind or weather if the WS3900 hasn't reported for this long
-VERSION = "bw-pi.py 18"
+VERSION = "bw-pi.py 19"
 MESH_PORT = None           # Meshtastic radio's port; None = find the RAK radio automatically
 MESH_REPEAT_MIN = 5        # repeat shore alerts this often while an alarm is still sounding
 MESH_STATUS_MIN = 60       # "all OK" message to shore this often; 0 turns it off
@@ -1443,7 +1443,8 @@ table{width:100%;border-collapse:collapse}td{padding:6px;border-bottom:1px solid
 <div id="anchor">--</div>
 <div id="mapwrap"><div id="sat"></div><svg id="map" width="220" height="220" viewBox="0 0 220 220"></svg></div>
 <div class="dim" id="satnote" style="font-size:12px;text-align:center"></div>
-<div class="row" style="margin-bottom:8px"><button id="satbtn" style="display:none" onclick="satOn=!satOn;try{localStorage.setItem('bwSat',satOn?'1':'0')}catch(e){}load()">Imagery</button></div>
+<div class="dim" id="chartnote" style="font-size:12px;text-align:center"></div>
+<div class="row" style="margin-bottom:8px"><button id="chartbtn" style="display:none" onclick="chartOn=!chartOn;try{localStorage.setItem('bwChart',chartOn?'1':'0')}catch(e){}load()">Depths and rocks</button><button id="satbtn" style="display:none" onclick="satOn=!satOn;try{localStorage.setItem('bwSat',satOn?'1':'0')}catch(e){}load()">Imagery</button></div>
 <div class="row">
  <button onclick="cmd('anchor_set')">Set anchor here</button>
  <button onclick="cmd('radius_fit')">Fit radius</button>
@@ -1506,7 +1507,17 @@ function sat(lat,lon,ftpx){ // ftpx: feet per screen pixel, anchor in the middle
  var k=364812*Math.cos((lat||0)*Math.PI/180),h=w/2*ftpx;
  BWImagery.draw(document.getElementById('sat'),on?{w:lon-h/k,e:lon+h/k,n:lat+h/364812,s:lat-h/364812,wide:w,
   X:function(x){return w/2+(x-lon)*k/ftpx},Y:function(y){return w/2-(y-lat)*364812/ftpx}}:null)}
-var anchorAt=null;function loadSat(){BWImagery.load(anchorAt)}
+var chartOn=true;try{chartOn=localStorage.getItem('bwChart')!='0'}catch(e){}
+function chart(lat,lon,kk,rad){ // charted depths, rocks and obstructions; kk: drawing units per foot, anchor in the middle
+ var have=lat!=null&&window.BWChart&&BWChart.ready(),on=have&&chartOn,b=document.getElementById('chartbtn'),n=document.getElementById('chartnote');
+ b.style.display=have?'':'none';b.className=on?'on':'';n.textContent='';if(!on)return'';
+ var F=364812,k=F*Math.cos(lat*Math.PI/180),h=110/kk,R=Math.max(2000,rad*2,h),big={s:lat-R/F,n:lat+R/F,w:lon-R/k,e:lon+R/k};
+ var all=BWChart.need(big,function(){}),z=all&&BWChart.nearest(lat,lon,Math.max(2000,rad*2));
+ n.textContent=(!BWChart.covered(lat,lon)?'NOAA has no detailed chart here, so rocks may be missing. ':!all?'Loading the chart. ':
+  z?'Nearest charted hazard: '+(z.ft<1?'right at the anchor':Math.round(z.ft/10)*10+' ft at '+Math.round(z.bearing)+'\\u00b0 true from the anchor')+(z.ft<=rad?', inside the alarm circle':'')+'. '+z.text+'. ':'No charted rocks or obstructions within '+Math.round(Math.max(2000,rad*2))+' ft of the anchor. ')+
+  'Depths in feet at low tide, NOAA charts. Not every rock is charted. Not for navigation.';
+ return BWChart.svg({s:lat-h/F,n:lat+h/F,w:lon-h/k,e:lon+h/k},function(x){return 110+(x-lon)*k*kk},function(y){return 110-(y-lat)*F*kk},220/document.getElementById('mapwrap').clientWidth,h*2/6076)}
+var anchorAt=null;function loadSat(){BWImagery.load(anchorAt);if(window.BWChart)BWChart.load()}
 if(window.BWImagery){loadSat();setTimeout(loadSat,8000);setInterval(loadSat,300000)}
 function post(a,v){return fetch('/cmd',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
  body:'a='+a+'&v='+encodeURIComponent(v||'')}).then(r=>r.json())}
@@ -1555,7 +1566,7 @@ function load(){fetch('/json').then(r=>r.json()).then(d=>{
  document.getElementById('windlim').textContent=d.wind_on?'Alarm at gusts '+d.gust+' or sustained '+d.sustained+' kt':'Wind alarm off';
  document.querySelectorAll('[data-w]').forEach(e=>e.className=(d.wind_on&&e.dataset.w==key)?'on':'');
  var m=document.getElementById('map');anchorAt=d.anchor;
- if(!d.anchor){document.getElementById('anchor').textContent='Anchor alarm off. Hold the button 3 s or tap Set anchor here.';m.innerHTML='';sat(null);return}
+ if(!d.anchor){document.getElementById('anchor').textContent='Anchor alarm off. Hold the button 3 s or tap Set anchor here.';m.innerHTML='';sat(null);chart(null);return}
  document.getElementById('anchor').innerHTML='<span class="big">'+f0(d.distance_ft)+'</span> ft from anchor, radius <span class="big">'+f0(d.radius)+'</span> ft';
  var s='<circle cx="110" cy="110" r="4" fill="#9ab"/>';
  var kk=95/Math.max(d.radius,1);
@@ -1564,7 +1575,7 @@ function load(){fetch('/json').then(r=>r.json()).then(d=>{
   s='<circle cx="110" cy="110" r="'+d.radius*k+'" fill="none" stroke="#1565c0" stroke-width="2"/>'+s+
    '<circle cx="'+(110+dx*k)+'" cy="'+(110-dy*k)+'" r="7" fill="'+(d.distance_ft>d.radius?'#e53935':'#43a047')+'"/>'}
  sat(d.anchor[0],d.anchor[1],220/document.getElementById('mapwrap').clientWidth/kk);
- m.innerHTML=s}).catch(e=>{var b=document.getElementById('banner');b.textContent='Lost connection to BoatWatch Pi';b.className='alarm'})}
+ m.innerHTML=chart(d.anchor[0],d.anchor[1],kk,d.radius)+s}).catch(e=>{var b=document.getElementById('banner');b.textContent='Lost connection to BoatWatch Pi';b.className='alarm'})}
 load();setInterval(load,3000);
 </script></body></html>"""
 

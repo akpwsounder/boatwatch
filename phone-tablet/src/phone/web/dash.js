@@ -81,11 +81,27 @@ function drawSat(view, lat, lon) {
   BWImagery.draw($('sat'), on ? view : null);
   return on;
 }
+// Charted depths, rocks and obstructions behind the swing track (downloaded on the Map tab)
+let CHART = true;
+try { CHART = localStorage.getItem('bwChart') !== '0'; } catch (e) {}
+function drawChart(view, lat, lon, rad) {
+  const have = !!view && BWChart.ready(), on = have && CHART, note = $('chartNote');
+  $('zChart').hidden = !have; $('zChart').classList.toggle('on', on); note.hidden = !on;
+  if (!on) return '';
+  const reach = Math.max(2000, rad * 2), k = Math.cos(lat * Math.PI / 180) * FTDEG;
+  const all = BWChart.need({s: Math.min(view.s, lat - reach / FTDEG), n: Math.max(view.n, lat + reach / FTDEG), w: Math.min(view.w, lon - reach / k), e: Math.max(view.e, lon + reach / k)}, drawPlot);
+  const near = all && BWChart.nearest(lat, lon, reach);
+  note.innerHTML = (!BWChart.covered(lat, lon) ? '<b>NOAA has no detailed chart here, so rocks may be missing.</b> ' : !all ? 'Loading the chart. '
+    : near ? '<b>Nearest charted hazard: ' + (near.ft < 1 ? 'right at the anchor' : Math.round(near.ft / 10) * 10 + ' ft ' + ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(near.bearing / 45) % 8] + ' of the anchor') + (rad && near.ft <= rad ? ', inside the alarm circle' : '') + '.</b> ' + esc(near.text) + '. '
+    : 'No charted rocks or obstructions within ' + Math.round(reach) + ' ft of the anchor. ')
+    + 'Depths in feet at low tide (MLLW), from NOAA charts. Charted spots can be a few hundred feet off, and not every rock is charted. Not for navigation.';
+  return BWChart.svg(view, view.X, view.Y, 1, (view.n - view.s) * 60);
+}
 function drawPlot() {
   const s = $('plot'), W = s.clientWidth, H = s.clientHeight;
   if (!W) return;
   const A = D.anchor_live ? spotRows() : [];   // cleared when the anchor alarm is off
-  if (!A.length) { S.plot = null; drawSat(null); s.innerHTML = `<text x="${W/2}" y="${H/2}" text-anchor="middle">${D.anchor_live ? 'Anchor alarm on, waiting for GPS' : 'No anchor alarm running'}</text>`; return; }
+  if (!A.length) { S.plot = null; drawSat(null); drawChart(null); s.innerHTML = `<text x="${W/2}" y="${H/2}" text-anchor="middle">${D.anchor_live ? 'Anchor alarm on, waiting for GPS' : 'No anchor alarm running'}</text>`; return; }
   const last = A[A.length - 1], alat = last[5], alon = last[6], rad = last[7] || 0;
   const k = Math.cos(alat * Math.PI / 180) * FTDEG;
   const xy = r => [(r[2] - alon) * k, (r[1] - alat) * FTDEG];
@@ -103,8 +119,10 @@ function drawPlot() {
   const sc = (Math.min(W, H) / 2 - 16) / ext, cx = W / 2 - mx * sc, cy = H / 2 + my * sc;   // cx, cy: the anchor on screen
   const X = x => (cx + x * sc).toFixed(1), Y = y => (cy - y * sc).toFixed(1);
   let h = `<line x1="${cx}" y1="0" x2="${cx}" y2="${H}" stroke="var(--grid)"/><line x1="0" y1="${cy}" x2="${W}" y2="${cy}" stroke="var(--grid)"/>`;
-  const sat = drawSat({w: alon + (0 - cx) / sc / k, e: alon + (W - cx) / sc / k, n: alat + cy / sc / FTDEG, s: alat - (H - cy) / sc / FTDEG,
-    wide: W, X: lo => cx + (lo - alon) * k * sc, Y: la => cy - (la - alat) * FTDEG * sc}, alat, alon);
+  const view = {w: alon + (0 - cx) / sc / k, e: alon + (W - cx) / sc / k, n: alat + cy / sc / FTDEG, s: alat - (H - cy) / sc / FTDEG,
+    wide: W, X: lo => cx + (lo - alon) * k * sc, Y: la => cy - (la - alat) * FTDEG * sc};
+  const sat = drawSat(view, alat, alon);
+  h += drawChart(view, alat, alon, rad);
   const step = niceStep(ext / 3);
   for (let r = step; r <= ext + Math.hypot(mx, my); r += step)
     h += `<circle cx="${cx}" cy="${cy}" r="${(r*sc).toFixed(1)}" fill="none" stroke="var(--grid)"/><text x="${cx + 4}" y="${(cy - r*sc - 4).toFixed(1)}">${Math.round(r)} ft</text>`;
@@ -396,8 +414,9 @@ $('bLast').onclick = () => {
     busy('Starting anchor alarm...', {action: 'anchor_last', r});
 };
 $('zFit').onclick = () => setZoom({fit: ZM.fit === 'track' ? 'circle' : 'track', mult: 1});
+$('zChart').onclick = () => { CHART = !CHART; try { localStorage.setItem('bwChart', CHART ? '1' : '0'); } catch (e) {} drawPlot(); };
 $('zSat').onclick = () => { SAT = !SAT; try { localStorage.setItem('bwSat', SAT ? '1' : '0'); } catch (e) {} drawPlot(); };
-(function sat() { BWImagery.load(D.anchor_live && D.anchor_at).then(drawPlot); setTimeout(sat, sat.n ? 300000 : 8000); sat.n = 1; })();   // looks for newly saved areas every 5 minutes
+(function sat() { BWChart.load().then(drawPlot); BWImagery.load(D.anchor_live && D.anchor_at).then(drawPlot); setTimeout(sat, sat.n ? 300000 : 8000); sat.n = 1; })();   // looks for newly saved areas every 5 minutes
 $('zIn').onclick = () => setZoom({mult: ZM.mult * 2});
 $('zOut').onclick = () => setZoom({mult: ZM.mult / 2});
 zoomBtns();

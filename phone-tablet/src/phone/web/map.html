@@ -48,9 +48,18 @@ select.msel{font-size:16px;padding:8px 10px;border-radius:8px;background:var(--b
 <script>document.addEventListener('click', e => { const m = document.querySelector('.tabs .menu'); if (!m.contains(e.target)) m.open = false; });</script>
 <div class="fc">
 <section class="card mapc ctl">
- <div class="row" style="align-items:center;margin-top:0"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">−</button><button id="zSat">Satellite</button><button id="bSaved">Saved only</button><button id="zSound">All</button><button id="bBoat">Boat</button></div>
- <div class="mapbox tall" id="mapbox"><div class="sat" id="fsat"></div><svg id="map"></svg><div class="badge" id="satBadge" hidden></div></div>
+ <div class="row" style="align-items:center;margin-top:0"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">−</button><button id="zSat">Satellite</button><button id="bChart">Depths and rocks</button><button id="bSaved">Saved only</button><button id="zSound">All</button><button id="bBoat">Boat</button></div>
+ <div class="mapbox tall" id="mapbox"><div class="sat" id="fsat"></div><svg id="map"></svg><svg id="chart" style="pointer-events:none"></svg><div class="badge" id="satBadge" hidden></div></div>
+ <div class="hint" id="chartHint"></div>
  <div class="hint">Green squares are saved on the boat device. Tap one to go to it. <b>Saved only</b> shows what you will have with no service. <span id="satHint"></span></div>
+</section>
+
+<section class="card im ctl" id="chCard" hidden>
+ <h1 class="gh">Depths, rocks and obstructions</h1>
+ <div class="note" id="chInfo"></div>
+ <div class="row"><button id="bGetChart">Download depths and rocks</button><button id="bStopChart" class="stop" hidden>Stop</button></div>
+ <div class="prog" id="chProg" aria-live="polite"></div>
+ <div class="note">From NOAA's electronic charts. Depths are at low tide, so add the tide. Charted spots can be a few hundred feet off, some surveys are old, and not every rock is charted. Not for navigation: use your plotter, sounder and eyes.</div>
 </section>
 
 <section class="card im ctl" id="imCard" hidden>
@@ -68,7 +77,7 @@ select.msel{font-size:16px;padding:8px 10px;border-radius:8px;background:var(--b
  <div class="note" id="imCredit"></div>
 </section>
 
-<p class="note" style="margin:0 4px">Shoreline from GSHHG, about 150 m detail. Satellite imagery © 2020 Maxar, Alaska Geospatial Office, USGS. Not for navigation.</p>
+<p class="note" style="margin:0 4px">Shoreline from GSHHG, about 150 m detail. Satellite imagery © 2020 Maxar, Alaska Geospatial Office, USGS. Depths and rocks from NOAA electronic charts. Not for navigation.</p>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="/web/pws-map.js"></script>
