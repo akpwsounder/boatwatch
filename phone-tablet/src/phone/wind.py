@@ -55,9 +55,10 @@ def handle(fields):
         if g is not None and (state["max_gust"] is None or g > state["max_gust"]):
             state["max_gust"] = g
         mg = state["max_gust"]
+    pos = nav.read_gps(120)                 # position, so the Forecasts tab can score models where the boat was
     boatlog.log("wind", ["wind_kt", "gust_kt", "wind_dir", "temp_f", "baro_inhg", "humidity",
                          "heading_true", "true_dir", "true_kt", "true_gust_kt", "sog_kt", "cog", "heading_src",
-                         "baro_abs_inhg", "temp_in_f", "humidity_in", "rain_rate_in"],
+                         "baro_abs_inhg", "temp_in_f", "humidity_in", "rain_rate_in", "lat", "lon"],
                 [boatlog.num(w), boatlog.num(g), fields.get("winddir", ""), fields.get("tempf", ""),
                  fields.get("baromrelin", ""), fields.get("humidity", ""),
                  boatlog.num(tw and tw["heading"], 0), boatlog.num(tw and tw["dir"], 0),
@@ -65,7 +66,8 @@ def handle(fields):
                  boatlog.num(tw and tw["sog"]), boatlog.num(tw and tw["cog"], 0),
                  "" if not tw else {"gps": 2, "house": 3}.get(tw.get("src"), 1),
                  fields.get("baromabsin", ""), fields.get("tempinf", ""),
-                 fields.get("humidityin", ""), fields.get("rainratein", "")])
+                 fields.get("humidityin", ""), fields.get("rainratein", ""),
+                 boatlog.num(pos and pos["lat"], 6), boatlog.num(pos and pos["lon"], 6)])
     title = "Wind %s G%s kt" % (fmt(w), fmt(g))
     if tw:
         title += " " + nav.compass(tw["dir"])

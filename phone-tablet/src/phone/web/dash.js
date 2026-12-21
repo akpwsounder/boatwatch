@@ -414,7 +414,7 @@ async function loadSettings() {
     const modeNote = s.modes ? ' Max battery life ' + s.modes.saver + ', Balanced ' + s.modes.balanced + ', Fast ' + s.modes.fast + '.' : '';
     const custom = s.kind === 'choice' && s.custom.length
       ? ` <b class="custom">You changed ${s.custom.length} of this mode's settings by hand; they keep your values. Pick the mode again and save to reset them.</b>` : '';
-    h += `<label class="set${chg && s.kind !== 'choice' ? ' chg' : ''}${s.kind === 'pairs' || s.kind === 'choice' ? ' wide' : ''}${s.kind === 'choice' ? ' mode' : ''}"><span class="sl">${s.label}</span>`
+    h += `<label class="set${chg && s.kind !== 'choice' ? ' chg' : ''}${s.kind === 'pairs' || s.kind === 'choice' || s.kind === 'text' ? ' wide' : ''}${s.kind === 'choice' ? ' mode' : ''}"><span class="sl">${s.label}</span>`
       + `<span class="si">${input} ${s.unit}</span>`
       + `<small>${s.help}${modeNote}${chg && s.kind !== 'choice' ? ' Unchanged: ' + def + '.' : ''}${custom}</small></label>`;
   }

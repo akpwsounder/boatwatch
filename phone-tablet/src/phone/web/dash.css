@@ -63,3 +63,6 @@ svg text{fill:var(--mute);font-size:11px}
 .wxgrid b{display:block;font-size:22px;font-weight:600;white-space:nowrap}
 .wxgrid span{color:var(--mute);font-size:13px}
 .wxgrid .warn b{color:var(--hov)}
+.tabs{display:flex;gap:6px;margin:8px 12px 0}
+.tabs a{flex:1;text-align:center;min-height:44px;line-height:44px;border-radius:10px 10px 0 0;background:#0f1620;color:var(--mute);text-decoration:none;font-weight:600}
+.tabs a.on{background:var(--panel);color:var(--ink);border-top:3px solid var(--gust)}

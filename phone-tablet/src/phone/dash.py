@@ -1,6 +1,6 @@
 import http.server, json, os, glob, csv, time, sys, subprocess, urllib.parse, threading
 sys.path.insert(0, os.path.expanduser("~"))
-import boatlog, nav, weather, settings
+import boatlog, nav, weather, settings, forecast
 
 PORT = 8081
 WX_HOURS = 12   # weather charts open at 12 hours (12, 24 or 48 with the buttons)
@@ -510,6 +510,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/help"):
             body, ctype = web_file("help.html")
+        elif self.path.startswith("/forecast"):
+            body, ctype = web_file("forecast.html")
+        elif self.path.startswith("/fc/data"):
+            body, ctype = forecast.load(), "application/json"
+        elif self.path.startswith("/fc/obs"):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            try:
+                days = int(q["days"][0])
+            except (KeyError, ValueError):
+                days = None
+            body, ctype = json.dumps(forecast.obs(days), separators=(",", ":")).encode(), "application/json"
         elif self.path.startswith("/web/"):
             body, ctype = web_file(urllib.parse.urlparse(self.path).path[5:])
         elif self.path.startswith("/settings"):
@@ -543,9 +554,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
     def do_POST(self):
         n = int(self.headers.get("Content-Length", 0))
-        f = {k: v[0] for k, v in urllib.parse.parse_qs(self.rfile.read(n).decode(errors="ignore")).items()}
+        raw = self.rfile.read(n)
         try:
-            m = control(f)
+            if self.path.startswith("/fc/save"):   # the Forecasts page keeping what it downloaded
+                m = forecast.save(raw)
+            else:
+                m = control({k: v[0] for k, v in urllib.parse.parse_qs(raw.decode(errors="ignore")).items()})
         except Exception as e:
             m = "Could not do that: %s" % e
         body = json.dumps(m if isinstance(m, dict) else {"msg": m}).encode()

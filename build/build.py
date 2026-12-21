@@ -112,3 +112,21 @@ compile(tab, "bw-tablet-setup.py", "exec")
 with open(os.path.join(PH, "bw-tablet-setup.py"), "w", encoding="utf-8") as f:
     f.write(tab)
 print("Built phone-tablet/bw-tablet-setup.py, version %s (%d KB)" % (VERSION, len(tab) // 1024))
+
+
+# ---- BoatWatch Pi's Forecasts page: the phone's page with its style and scripts inside it,
+# so the Pi needs only one extra file next to bw-pi.py
+web = DATA["WEB"]
+page = web["forecast.html"]
+for tag, name in (('<link rel="stylesheet" href="/web/dash.css">', "dash.css"),):
+    page = page.replace(tag, "<style>\n" + web[name] + "</style>")
+for name in ("pws-map.js", "forecast.js"):
+    tag = '<script src="/web/%s"></script>' % name
+    if tag not in page:
+        raise SystemExit("forecast.html no longer loads " + name)
+    page = page.replace(tag, "<script>\n" + web[name].replace("</script", "<\\/script") + "\n</script>")
+page = page.replace('<a href="/">BoatWatch</a>', '<a href="/">BoatWatch Pi</a>')
+page = page.replace("<!DOCTYPE html>", "<!DOCTYPE html>\n<!-- BoatWatch Pi Forecasts tab, built by build/build.py from phone-tablet/src/phone/web/forecast.html, version %s -->" % VERSION, 1)
+with open(os.path.join(ROOT, "pi", "bw-pi-forecast.html"), "w", encoding="utf-8") as f:
+    f.write(page)
+print("Built pi/bw-pi-forecast.html (%d KB)" % (len(page) // 1024))

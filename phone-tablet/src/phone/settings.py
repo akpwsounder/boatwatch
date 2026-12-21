@@ -132,6 +132,15 @@ S("cabin_low_f", None, -20, 60, 1, "°F", "Weather advisories", "Cold cabin advi
 S("wx_repeat_min", 60, 10, 480, 5, "min", "Weather advisories", "Repeat the same advisory after",
   "The same advisory sounds again at most this often.")
 
+# ---- Forecasts (the Forecasts tab's model scoring)
+S("fc_score_days", 7, 2, 30, 1, "days", "Forecasts", "Score the models on the last",
+  "Days of your wind readings used to find the model that has been closest. Readings taken on the house Wi-Fi are left out.")
+S("fc_sensor_height_m", 3.0, 0.5, 20, 0.1, "m", "Forecasts", "Wind sensor height above the water",
+  "Forecasts are for 10 m up. Your readings are scaled up from this height before they are compared (about x1.13 from 3 m).")
+S("fc_spot", "", group="Forecasts", label="Position for readings with no GPS",
+  help="Used for wind readings logged with no GPS position (older logs, or no anchor alarm running), like 60 46.30 N 148 41.00 W. Leave blank to skip those readings.",
+  kind="text")
+
 # ---- Dashboard
 S("stopall_timeout_sec", 10, 5, 60, 1, "s", "Dashboard", "Stop all question closes after",
   "The Yes / Cancel question after Stop all alarms goes away by itself after this long.")
