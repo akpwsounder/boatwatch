@@ -26,9 +26,14 @@ details>div{padding:0 14px 12px}
 h3{font-size:15px;margin:10px 0 4px}
 .tabs{display:flex;gap:4px;margin:8px 12px 0}.tabs a{flex:1;text-align:center;min-height:44px;line-height:44px;border-radius:10px 10px 0 0;background:#0f1620;color:var(--mute);text-decoration:none;font-weight:600;font-size:15px;white-space:nowrap}
 .tabs a.on{background:var(--panel);color:var(--ink);border-top:3px solid #338ced}
-.tabs{gap:4px}.tabs a{font-size:15px;white-space:nowrap}.tabs a.menu{flex:0 0 46px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px}
+.tabs{gap:4px}.tabs a{font-size:15px;white-space:nowrap}
+.tabs .menu{flex:0 0 46px;position:relative;margin:0;border-radius:10px 10px 0 0;background:#0f1620;color:var(--mute)}.tabs .menu.on{background:var(--panel);color:var(--ink);border-top:3px solid #338ced}
+.tabs .menu summary{list-style:none;cursor:pointer;height:44px;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px}.tabs .menu summary::after{content:none}.tabs .menu summary::-webkit-details-marker{display:none}
 .tabs .menu i{display:block;width:20px;height:2.5px;border-radius:2px;background:currentColor}
-</style></head><body><nav class="tabs"><a href="/">BoatWatch</a><a href="/forecast">Forecasts</a><a href="/map">Map</a><a href="/help" class="on">Guide</a><a href="/setup" class="menu" aria-label="Setup and tools" title="Setup and tools"><i></i><i></i><i></i></a></nav><div class="wrap">
+.tabs .menu div{position:absolute;right:0;top:48px;z-index:60;width:190px;padding:6px;border-radius:10px;background:#1b2633;border:1px solid #344a63;box-shadow:0 6px 22px rgba(0,0,0,.5)}
+.tabs .menu div a,.tabs .menu div a.on{display:block;text-align:left;padding:0 12px;border:0;border-radius:8px;background:none;color:var(--ink);font-size:16px;line-height:48px}.tabs .menu div a.on{background:#163a5f}
+</style></head><body><nav class="tabs"><a href="/">BoatWatch</a><a href="/forecast">Forecasts</a><a href="/map">Map</a><details class="menu on"><summary aria-label="Menu: Setup and tools, Guide"><i></i><i></i><i></i></summary><div><a href="/setup">Setup and tools</a><a href="/help" class="on">Guide</a></div></details></nav>
+<script>document.addEventListener('click', e => { const m = document.querySelector('.tabs .menu'); if (!m.contains(e.target)) m.open = false; });</script><div class="wrap">
 <h1>BoatWatch guide</h1>
 <p class="sub">Offline wind and anchor alarms.</p>
 
@@ -65,9 +70,9 @@ h3{font-size:15px;margin:10px 0 4px}
 <li><b>Last update</b>: green when what the running alarms need is current, red when it's over 2 min old, plain when nothing runs.</li>
 <li><b>Anchor box</b>: distance, farthest swing, radius (TEMPORARY after Drop-Anchor). The swing plot starts when the anchor was set. <b>Fit track</b>, + and − zoom it.</li>
 <li><b>12 h / 24 h / 48 h</b> above the wind and weather charts set how far back they go.</li>
-<li><b>Settings</b> (<b>☰</b> tab): changes apply in seconds and survive updates. <b>Power mode</b>: Max battery life (GPS every 30 s, alarms after about 90 s outside), Balanced (every 15 s, about 1 min) or Fast updates (every 5 s, about 1 min, most battery). Changed values show yellow; a bad value turns red and isn't saved. <b>Advanced</b> is locked; <b>Fixed</b> can't change. <b>Reset all to defaults</b> undoes everything.</li>
+<li><b>Settings</b> (<b>☰</b> menu): changes apply in seconds and survive updates. <b>Power mode</b>: Max battery life (GPS every 30 s, alarms after about 90 s outside), Balanced (every 15 s, about 1 min) or Fast updates (every 5 s, about 1 min, most battery). Changed values show yellow; a bad value turns red and isn't saved. <b>Advanced</b> is locked; <b>Fixed</b> can't change. <b>Reset all to defaults</b> undoes everything.</li>
 <li><b>Alarm volume</b> (normally 10 of 15) is held at the setting for every alarm. Volume buttons during an alarm turn it down until all alarms stop. 0 may still be faint. Vibration and the band work at any volume.</li>
-<li><b>Shut down BoatWatch</b> (bottom of the <b>☰</b> tab): turns everything off after two warnings.</li>
+<li><b>Shut down BoatWatch</b> (bottom of <b>☰</b>, Setup and tools): turns everything off after two warnings.</li>
 </ul></div></details>
 
 <details id="weather"><summary>Weather advisories</summary><div><ul>

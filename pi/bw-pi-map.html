@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- BoatWatch Pi, built by build/build.py from phone-tablet/src/phone/web/map.html, version 2026-12-21c --><html lang="en"><head><meta charset="utf-8">
+<!-- BoatWatch Pi, built by build/build.py from phone-tablet/src/phone/web/map.html, version 2026-12-21d --><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BoatWatch map</title>
 <style>
@@ -76,8 +76,12 @@ svg text{fill:var(--mute);font-size:11px}
 .tabs{display:flex;gap:6px;margin:8px 12px 0}
 .tabs a{flex:1;text-align:center;min-height:44px;line-height:44px;border-radius:10px 10px 0 0;background:#0f1620;color:var(--mute);text-decoration:none;font-weight:600}
 .tabs a.on{background:var(--panel);color:var(--ink);border-top:3px solid var(--gust)}
-.tabs{gap:4px}.tabs a{font-size:15px;white-space:nowrap}.tabs a.menu{flex:0 0 46px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px}
+.tabs{gap:4px}.tabs a{font-size:15px;white-space:nowrap}
+.tabs .menu{flex:0 0 46px;position:relative;margin:0;border-radius:10px 10px 0 0;background:#0f1620;color:var(--mute)}.tabs .menu.on{background:var(--panel);color:var(--ink);border-top:3px solid #338ced}
+.tabs .menu summary{list-style:none;cursor:pointer;height:44px;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px}.tabs .menu summary::after{content:none}.tabs .menu summary::-webkit-details-marker{display:none}
 .tabs .menu i{display:block;width:20px;height:2.5px;border-radius:2px;background:currentColor}
+.tabs .menu div{position:absolute;right:0;top:48px;z-index:60;width:190px;padding:6px;border-radius:10px;background:#1b2633;border:1px solid #344a63;box-shadow:0 6px 22px rgba(0,0,0,.5)}
+.tabs .menu div a,.tabs .menu div a.on{display:block;text-align:left;padding:0 12px;border:0;border-radius:8px;background:none;color:var(--ink);font-size:16px;line-height:48px}.tabs .menu div a.on{background:#163a5f}
 body.setup main>section:not(.g-tools),body.setup .toprow,body:not(.setup) .g-tools{display:none}
 </style>
 <style>
@@ -121,7 +125,8 @@ pre.ztext{white-space:pre-wrap;font:13px/1.45 ui-monospace,Menlo,monospace;backg
 select.msel{font-size:16px;padding:8px 10px;border-radius:8px;background:var(--bg);color:var(--ink);border:1px solid var(--grid);min-height:44px}
 .fc .card.im{border-top-color:#5fd39a}.mapbox.tall{aspect-ratio:auto;height:max(320px,calc(100vh - 250px));height:max(320px,calc(100dvh - 250px));max-height:none}.st span input{margin-bottom:4px}
 </style></head><body>
-<nav class="tabs"><a href="/">BoatWatch Pi</a><a href="/forecast">Forecasts</a><a href="/map" class="on">Map</a><a href="/setup" class="menu" aria-label="Setup and tools" title="Setup and tools"><i></i><i></i><i></i></a></nav>
+<nav class="tabs"><a href="/">BoatWatch Pi</a><a href="/forecast">Forecasts</a><a href="/map" class="on">Map</a><details class="menu"><summary aria-label="Menu: Setup and tools, Guide"><i></i><i></i><i></i></summary><div><a href="/setup">Setup and tools</a></div></details></nav>
+<script>document.addEventListener('click', e => { const m = document.querySelector('.tabs .menu'); if (!m.contains(e.target)) m.open = false; });</script>
 <div class="fc">
 <section class="card mapc ctl">
  <div class="row" style="align-items:center;margin-top:0"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">−</button><button id="zSat">Satellite</button><button id="zSound">All</button><button id="bBoat">Boat</button></div>

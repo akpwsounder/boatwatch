@@ -42,7 +42,8 @@ table.t tr.win td{color:#5fd39a;font-weight:600}
 pre.ztext{white-space:pre-wrap;font:13px/1.45 ui-monospace,Menlo,monospace;background:#0f1620;border-radius:8px;padding:10px;margin:6px 0;max-height:60vh;overflow:auto}
 select.msel{font-size:16px;padding:8px 10px;border-radius:8px;background:var(--bg);color:var(--ink);border:1px solid var(--grid);min-height:44px}
 </style></head><body>
-<nav class="tabs"><a href="/">BoatWatch</a><a href="/forecast" class="on">Forecasts</a><a href="/map">Map</a><a href="/help">Guide</a><a href="/setup" class="menu" aria-label="Setup and tools" title="Setup and tools"><i></i><i></i><i></i></a></nav>
+<nav class="tabs"><a href="/">BoatWatch</a><a href="/forecast" class="on">Forecasts</a><a href="/map">Map</a><details class="menu"><summary aria-label="Menu: Setup and tools, Guide"><i></i><i></i><i></i></summary><div><a href="/setup">Setup and tools</a><a href="/help">Guide</a></div></details></nav>
+<script>document.addEventListener('click', e => { const m = document.querySelector('.tabs .menu'); if (!m.contains(e.target)) m.open = false; });</script>
 <div class="fc">
 
 <section class="card dl ctl">

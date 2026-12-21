@@ -127,7 +127,7 @@ def pi_page(name, out, scripts):
         if tag not in page:
             raise SystemExit(name + " no longer loads " + js)
         page = page.replace(tag, "<script>\n" + web[js].replace("</script", "<\\/script") + "\n</script>")
-    page = page.replace(">BoatWatch</a>", ">BoatWatch Pi</a>").replace('<a href="/help">Guide</a>', "")   # the guide is for the phone version
+    page = page.replace(">BoatWatch</a>", ">BoatWatch Pi</a>").replace('<a href="/help">Guide</a>', "")   # the guide is for the phone version, so the menu holds only setup
     page = page.replace("<!DOCTYPE html>", "<!DOCTYPE html>\n<!-- BoatWatch Pi, built by build/build.py from phone-tablet/src/phone/web/%s, version %s -->" % (name, VERSION), 1)
     with open(os.path.join(ROOT, "pi", out), "w", encoding="utf-8") as f:
         f.write(page)

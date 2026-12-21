@@ -2,10 +2,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BoatWatch</title>
 <link rel="stylesheet" href="/web/dash.css"></head><body>
-<nav class="tabs"><a href="/" class="on">BoatWatch</a><a href="/forecast">Forecasts</a><a href="/map">Map</a><a href="/help">Guide</a><a href="/setup" class="menu" aria-label="Setup and tools" title="Setup and tools"><i></i><i></i><i></i></a></nav>
+<nav class="tabs"><a href="/" class="on">BoatWatch</a><a href="/forecast">Forecasts</a><a href="/map">Map</a><details class="menu"><summary aria-label="Menu: Setup and tools, Guide"><i></i><i></i><i></i></summary><div><a href="/setup">Setup and tools</a><a href="/help">Guide</a></div></details></nav>
+<script>document.addEventListener('click', e => { const m = document.querySelector('.tabs .menu'); if (!m.contains(e.target)) m.open = false; });</script>
 <script>if (location.pathname.startsWith('/setup')) {   // the same page, showing only Setup and tools
   document.body.classList.add('setup'); document.title = 'BoatWatch setup';
-  document.querySelector('.tabs .on').classList.remove('on'); document.querySelector('.tabs .menu').classList.add('on');
+  document.querySelector('.tabs > .on').classList.remove('on'); document.querySelector('.tabs .menu').classList.add('on'); document.querySelector('.tabs [href="/setup"]').classList.add('on');
 }</script>
 <section class="top ctl">
  <div class="toprow"><div class="tile" id="kA" style="flex:1"><span>Last update</span><b id="tAge">--</b><span id="tAgeSub"></span></div>
