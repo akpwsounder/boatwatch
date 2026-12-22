@@ -51,12 +51,12 @@
  <div class="row"><button data-d="-5" data-sign="-1">−5 ft</button><button data-d="5" data-sign="1">+5 ft</button><button id="bFit">Fit to boat +25</button><input id="ir" inputmode="decimal" placeholder="ft"><button id="bRad">Set</button><button class="stop" id="bStopA">Stop anchor alarm</button></div>
  <div class="ctlmsg" aria-live="polite"></div>
  </div>
-  <h2>Swing track, colored by gust, north up</h2>
-  <div class="ctl row" style="margin:0 0 6px;align-items:center"><button id="zFit">Fit track</button><button id="zOut" aria-label="Zoom out">−</button><button id="zIn" aria-label="Zoom in">+</button><button id="zSat" hidden>Imagery</button><button id="zChart" hidden>Depths and rocks</button><span id="zTxt" style="color:var(--mute);font-size:14px"></span></div>
-  <div class="plot"><div class="sat" id="sat"></div><svg class="f" id="plot"></svg></div>
+  <h2 id="plotH">Swing track, colored by gust, north up</h2>
+  <div class="ctl row" style="margin:0 0 6px;align-items:center"><button id="zFit">Fit track</button><button id="zOut" aria-label="Zoom out">−</button><button id="zIn" aria-label="Zoom in">+</button><button id="zHeat" aria-pressed="false">Heatmap</button><button id="zSat" hidden>Imagery</button><button id="zChart" hidden>Depths and rocks</button><span id="zTxt" style="color:var(--mute);font-size:14px"></span></div>
+  <div class="plot"><div class="sat" id="sat"></div><canvas class="heat" id="heat" hidden></canvas><svg class="f" id="plot"></svg></div>
   <div class="satnote" id="satNote" hidden></div>
   <div class="satnote" id="chartNote" hidden></div>
-  <div class="legend"><span>Gust 0</span><div class="ramp" id="ramp"></div><span>25+ kt</span><span><span class="sw" style="background:var(--alarm)"></span>alarm radius</span></div>
+  <div class="legend"><span id="rampLo">Gust 0</span><div class="ramp" id="ramp"></div><span id="rampHi">25+ kt</span><span id="heatT" hidden></span><span><span class="sw" style="background:var(--alarm)"></span>alarm radius</span></div>
   <div id="readout">Tap or drag on a chart to see any moment of the night.</div>
   <h2>Distance from anchor, ft, last <span class="hrs">12</span> h</h2><div class="ts"><svg class="f" id="tsD"></svg></div>
 </section>

@@ -7,7 +7,6 @@ const GMAX = 25, FTDEG = 364320, GAP = 300;
 let D = {wind: [], anchor: [], now: 0}, hoverT = null, fetchedAt = Date.now();
 let downSince = null, fails = 0;   // dashboard server not answering
 const S = {};
-$('ramp').style.background = 'linear-gradient(90deg,' + RAMP.join(',') + ')';
 const pad = n => String(n).padStart(2, '0');
 // Clock style for every time on the page, remembered on this device (AM/PM unless switched)
 let H24 = false;
@@ -97,11 +96,80 @@ function drawChart(view, lat, lon, rad) {
     + 'Depths in feet at low tide (MLLW), from NOAA charts. Charted spots can be a few hundred feet off, and not every rock is charted. Not for navigation.';
   return BWChart.svg(view, view.X, view.Y, 1, (view.n - view.s) * 60);
 }
+// Heatmap of where the boat has spent its time at this anchor spot, instead of the track lines. Remembered on this device.
+// Only a picture made from the same logged positions as the track: the alarm doesn't use it.
+const HEAT = [[59,15,112], [140,41,129], [222,73,104], [254,159,109], [252,253,191]];   // little time to most time
+let HOT = false;
+try { HOT = localStorage.getItem('bwHeat') === '1'; } catch (e) {}
+function heatBtn() {
+  $('zHeat').classList.toggle('on', HOT); $('zHeat').setAttribute('aria-pressed', HOT);
+  $('plotH').textContent = HOT ? 'Swing heatmap, by time spent, north up' : 'Swing track, colored by gust, north up';
+  $('ramp').style.background = 'linear-gradient(90deg,' + (HOT ? HEAT.map(c => 'rgb(' + c + ')') : RAMP).join(',') + ')';
+  $('rampLo').textContent = HOT ? 'Less time' : 'Gust 0'; $('rampHi').textContent = HOT ? 'Most time' : '25+ kt';
+  $('heatT').hidden = !HOT;
+}
+// Each stretch between two fixes counts for the time it took, so slow and fast GPS checks weigh the same.
+// px: rows to screen position, sc: screen pixels per foot
+function drawHeat(A, px, sc, W, H) {
+  const el = $('heat'); el.hidden = !(HOT && A);
+  if (el.hidden) { $('heatT').textContent = ''; return; }
+  const Q = 2, w = Math.ceil(W / Q), h = Math.ceil(H / Q);   // one cell is 2 by 2 screen pixels
+  let g = new Float32Array(w * h), secs = 0;
+  const put = (x, y, t) => {   // shared between the 4 nearest cells
+    x = x / Q - 0.5; y = y / Q - 0.5;
+    const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j;
+    if (i < 0 || j < 0 || i + 1 >= w || j + 1 >= h) return;
+    const o = j * w + i;
+    g[o] += t * (1 - u) * (1 - v); g[o + 1] += t * u * (1 - v); g[o + w] += t * (1 - u) * v; g[o + w + 1] += t * u * v;
+  };
+  let p = px(A[0]);
+  for (let i = 1; i < A.length; i++) {
+    const q = px(A[i]), dt = A[i][0] - A[i - 1][0];
+    if (dt > 0 && dt <= GAP) {
+      const n = Math.min(200, Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / Q)));
+      for (let m = 0; m < n; m++) { const f = (m + 0.5) / n; put(p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, dt / n); }
+      secs += dt;
+    }
+    p = q;
+  }
+  if (!secs) put(p[0], p[1], 1);   // only one fix so far
+  // Spread by about 8 ft, since a GPS fix is no better than that, and by at least 5 pixels so it can be seen zoomed out
+  const rb = Math.max(1, Math.round(Math.min(Math.max(8 * sc, 5), W / 8) / Q));
+  for (let pass = 0; pass < 3; pass++) { g = blur(g, w, h, rb, 1, w); g = blur(g, h, w, rb, w, 1); }
+  let top = 0;
+  for (const v of g) if (v > top) top = v;
+  el.width = w; el.height = h;
+  const c = el.getContext('2d'), im = c.createImageData(w, h), d = im.data;
+  if (top > 0) for (let i = 0; i < g.length; i++) {
+    const f = Math.sqrt(g[i] / top);   // square root, so places it only swung through still show
+    if (f < 0.06) continue;
+    const s = Math.min(f, 0.9999) * (HEAT.length - 1), k = Math.floor(s), u = s - k;
+    for (let m = 0; m < 3; m++) d[i * 4 + m] = HEAT[k][m] + (HEAT[k + 1][m] - HEAT[k][m]) * u;
+    d[i * 4 + 3] = 255 * Math.min(0.85, 0.25 + f * 1.2);
+  }
+  c.putImageData(im, 0, 0);
+  const min = Math.round(secs / 60);
+  $('heatT').textContent = (min < 60 ? min + ' min' : Math.floor(min / 60) + ' h ' + min % 60 + ' min') + ' logged, from the last ' + D.hours + ' h';
+}
+// Average over r cells each way along lines of n cells (step: between cells in a line, jump: between lines)
+function blur(g, n, lines, r, step, jump) {
+  const out = new Float32Array(g.length);
+  for (let l = 0; l < lines; l++) {
+    const o = l * jump; let sum = 0;
+    for (let i = 0; i < Math.min(r, n); i++) sum += g[o + i * step];
+    for (let i = 0; i < n; i++) {
+      if (i + r < n) sum += g[o + (i + r) * step];
+      if (i - r - 1 >= 0) sum -= g[o + (i - r - 1) * step];
+      out[o + i * step] = Math.max(0, sum) / (2 * r + 1);
+    }
+  }
+  return out;
+}
 function drawPlot() {
   const s = $('plot'), W = s.clientWidth, H = s.clientHeight;
   if (!W) return;
   const A = D.anchor_live ? spotRows() : [];   // cleared when the anchor alarm is off
-  if (!A.length) { S.plot = null; drawSat(null); drawChart(null); s.innerHTML = `<text x="${W/2}" y="${H/2}" text-anchor="middle">${D.anchor_live ? 'Anchor alarm on, waiting for GPS' : 'No anchor alarm running'}</text>`; return; }
+  if (!A.length) { S.plot = null; drawSat(null); drawChart(null); drawHeat(null); s.innerHTML = `<text x="${W/2}" y="${H/2}" text-anchor="middle">${D.anchor_live ? 'Anchor alarm on, waiting for GPS' : 'No anchor alarm running'}</text>`; return; }
   const last = A[A.length - 1], alat = last[5], alon = last[6], rad = last[7] || 0;
   const k = Math.cos(alat * Math.PI / 180) * FTDEG;
   const xy = r => [(r[2] - alon) * k, (r[1] - alat) * FTDEG];
@@ -123,17 +191,18 @@ function drawPlot() {
     wide: W, X: lo => cx + (lo - alon) * k * sc, Y: la => cy - (la - alat) * FTDEG * sc};
   const sat = drawSat(view, alat, alon);
   h += drawChart(view, alat, alon, rad);
+  drawHeat(A, r => { const p = xy(r); return [cx + p[0] * sc, cy - p[1] * sc]; }, sc, W, H);
   const step = niceStep(ext / 3);
   for (let r = step; r <= ext + Math.hypot(mx, my); r += step)
     h += `<circle cx="${cx}" cy="${cy}" r="${(r*sc).toFixed(1)}" fill="none" stroke="var(--grid)"/><text x="${cx + 4}" y="${(cy - r*sc - 4).toFixed(1)}">${Math.round(r)} ft</text>`;
   h += `<text x="12" y="14" style="fill:var(--ink)">N ↑</text>`;
   if (rad) h += `<circle cx="${cx}" cy="${cy}" r="${(rad*sc).toFixed(1)}" fill="none" stroke="var(--alarm)" stroke-width="1.5" stroke-dasharray="6 5"/>`;
-  if (sat) {   // dark edge under the track so it stands out on the imagery
+  if (sat && !HOT) {   // dark edge under the track so it stands out on the imagery
     let d = '';
     A.forEach((r, i) => { const p = xy(r); d += (i && r[0] - A[i-1][0] <= GAP ? 'L' : 'M') + X(p[0]) + ' ' + Y(p[1]); });
     h += `<path d="${d}" fill="none" stroke="#0b1118" stroke-opacity="0.75" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>`;
   }
-  for (let i = 1; i < A.length; i++) {
+  for (let i = 1; i < A.length && !HOT; i++) {
     if (A[i][0] - A[i-1][0] > GAP) continue;
     const a = xy(A[i-1]), b = xy(A[i]), w = nearest(D.wind, A[i][0], 120);
     h += `<line x1="${X(a[0])}" y1="${Y(a[1])}" x2="${X(b[0])}" y2="${Y(b[1])}" stroke="${col(w && w[2])}" stroke-width="2" stroke-linecap="round"/>`;
@@ -414,12 +483,13 @@ $('bLast').onclick = () => {
     busy('Starting anchor alarm...', {action: 'anchor_last', r});
 };
 $('zFit').onclick = () => setZoom({fit: ZM.fit === 'track' ? 'circle' : 'track', mult: 1});
+$('zHeat').onclick = () => { HOT = !HOT; try { localStorage.setItem('bwHeat', HOT ? '1' : '0'); } catch (e) {} heatBtn(); drawPlot(); };
 $('zChart').onclick = () => { CHART = !CHART; try { localStorage.setItem('bwChart', CHART ? '1' : '0'); } catch (e) {} drawPlot(); };
 $('zSat').onclick = () => { SAT = !SAT; try { localStorage.setItem('bwSat', SAT ? '1' : '0'); } catch (e) {} drawPlot(); };
 (function sat() { BWChart.load().then(drawPlot); BWImagery.load(D.anchor_live && D.anchor_at).then(drawPlot); setTimeout(sat, sat.n ? 300000 : 8000); sat.n = 1; })();   // looks for newly saved areas every 5 minutes
 $('zIn').onclick = () => setZoom({mult: ZM.mult * 2});
 $('zOut').onclick = () => setZoom({mult: ZM.mult / 2});
-zoomBtns();
+zoomBtns(); heatBtn();
 $('bFix').onclick = () => busy('Checking the console, a few seconds...', {action: 'fixip'});
 $('bBak').onclick = () => busy('Saving backup...', {action: 'backup'});
 $('bTest').onclick = () => busy('Playing test alarm...', {action: 'test_alarm'});
