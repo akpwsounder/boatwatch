@@ -12,22 +12,23 @@ import boatlog, nav, settings
 
 FOLDER = os.path.expanduser("~/bw-forecast")
 FILE = os.path.join(FOLDER, "forecasts.json")
+ROUTE_FILE = os.path.join(FOLDER, "route.json")     # the Route tab's route, weather and summary
 MAX_BYTES = 8 * 1024 * 1024
 MIN_SAMPLES = 10          # an hour needs this many wind readings (the station sends about 225)
 SEA_ROUGHNESS_M = 0.0002  # open water, for scaling readings up to the 10 m that forecasts use
 POS_GAP_S = 1800          # an anchor log position this close in time counts for a reading
 
 
-def load():
+def load(file=FILE):
     """What the page saved last, as bytes of JSON ({} if nothing yet)."""
     try:
-        with open(FILE, "rb") as f:
+        with open(file, "rb") as f:
             return f.read()
     except OSError:
         return b"{}"
 
 
-def save(body):
+def save(body, file=FILE):
     """Keep what the page sends. Returns a message."""
     if len(body) > MAX_BYTES:
         return "Too much forecast data to keep (%d KB). Remove some points and try again." % (len(body) // 1024)
@@ -38,10 +39,10 @@ def save(body):
     except ValueError:
         return "Forecast data was damaged on the way, not saved. Try again."
     os.makedirs(FOLDER, exist_ok=True)
-    tmp = FILE + ".tmp"
+    tmp = file + ".tmp"
     with open(tmp, "wb") as f:
         f.write(body)
-    os.replace(tmp, FILE)
+    os.replace(tmp, file)
     return "Saved"
 
 

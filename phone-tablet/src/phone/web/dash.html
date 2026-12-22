@@ -2,7 +2,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BoatWatch</title>
 <link rel="stylesheet" href="/web/dash.css"></head><body>
-<nav class="tabs"><a href="/" class="on">BoatWatch</a><a href="/forecast">Forecasts</a><a href="/map">Map</a><details class="menu"><summary aria-label="Menu: Setup and tools, Guide"><i></i><i></i><i></i></summary><div><a href="/setup">Setup and tools</a><a href="/help">Guide</a></div></details></nav>
+<nav class="tabs"><a href="/" class="on">BoatWatch</a><a href="/forecast">Forecasts</a><a href="/route">Route</a><a href="/map">Map</a><details class="menu"><summary aria-label="Menu: Setup and tools, Guide"><i></i><i></i><i></i></summary><div><a href="/setup">Setup and tools</a><a href="/help">Guide</a></div></details></nav>
 <script>document.addEventListener('click', e => { const m = document.querySelector('.tabs .menu'); if (!m.contains(e.target)) m.open = false; });</script>
 <script>if (location.pathname.startsWith('/setup')) {   // the same page, showing only Setup and tools
   document.body.classList.add('setup'); document.title = 'BoatWatch setup';

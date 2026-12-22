@@ -1,0 +1,117 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BoatWatch route</title>
+<link rel="stylesheet" href="/web/dash.css">
+<style>
+.fc{padding:0 12px 16px;display:grid;gap:14px}
+.fc .card{border-top:4px solid var(--grid);padding-top:8px}
+.fc .card.dl{border-top-color:var(--gust)}.fc .card.best{border-top-color:#5fd39a}.fc .card.mapc{border-top-color:#b48cf2}.fc .card.pt{border-top-color:var(--wind)}.fc .card.zn{border-top-color:var(--hov)}
+.fc .ctl{margin:0}
+.age{font-size:clamp(20px,5vw,26px);font-weight:600}
+.age.old{color:var(--hov)}.age.none{color:var(--mute)}
+.prog{font-size:14px;color:var(--mute);white-space:pre-line;min-height:1.4em}
+.prog .bad{color:var(--alarm)}
+.mapbox{position:relative;width:100%;aspect-ratio:4/3;max-height:70vh;background:#0b1118;border-radius:8px;overflow:hidden;touch-action:none}
+.mapbox svg{position:absolute;inset:0;width:100%;height:100%}
+.land{fill:#243142;stroke:#5d6e82;fill-rule:evenodd}
+.town{fill:var(--mute)}.townl{fill:var(--mute);font-size:11px}
+.pin circle{fill:var(--gust);stroke:#0b1118}.pin.sel circle{fill:var(--hov)}
+.pin text{fill:#fff;font-weight:700;text-anchor:middle;dominant-baseline:central}
+.badge{position:absolute;left:8px;bottom:8px;z-index:5;padding:4px 10px;border-radius:12px;font-size:13px;font-weight:600;background:#7a4a12;color:#fff;pointer-events:none}.badge.ok{background:#1f6f43}.badge.part{background:#4a5a2a}
+.has-sat .land{fill-opacity:0;stroke:#fff;stroke-opacity:.35}.has-sat.deep .land{stroke-opacity:0}.has-sat .townl{fill:#fff;paint-order:stroke;stroke:#0b1118;stroke-width:.25em}
+.st{display:flex;gap:8px;align-items:center;padding:6px 2px;border-top:1px solid var(--grid)}.st label{flex:1;font-size:14px}.st input[type=checkbox]{width:22px!important;min-height:22px!important;height:22px}
+.days{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}.days div{background:#0f1620;border-radius:8px;padding:8px 10px}.days span{color:var(--mute);font-size:12px;display:block}.days b{font-size:15px}
+.scroll{overflow-x:auto}td button.use{min-height:36px!important;padding:0 10px!important;font-size:14px!important;text-align:left}
+.boat{fill:#5fd39a;stroke:#0b1118}
+.hint{font-size:13px;color:var(--mute);margin:6px 2px}
+.plist{display:grid;gap:6px;margin:8px 0}
+.prow{display:flex;gap:6px;align-items:center}
+.prow .num{width:28px;height:28px;border-radius:14px;background:var(--gust);color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none}
+.prow.sel .num{background:var(--hov);color:#0b1118}
+.prow input{flex:1;width:auto}
+.prow .pos{font-size:12px;color:var(--mute);font-family:ui-monospace,Menlo,monospace;white-space:nowrap}
+table.t{width:100%;border-collapse:collapse;font-size:14px}
+table.t th,table.t td{padding:6px 4px;border-top:1px solid var(--grid);text-align:right;white-space:nowrap}
+table.t th:first-child,table.t td:first-child{text-align:left;white-space:normal}
+table.t th{color:var(--mute);font-weight:600;font-size:12px}
+table.t tr.win td{color:#5fd39a;font-weight:600}
+.bestname{font-size:clamp(20px,5vw,26px);font-weight:700}
+.note{font-size:13px;color:var(--mute);margin:6px 2px}
+.ts.big{height:200px}
+.xh{stroke:var(--ink);stroke-width:1;opacity:.6}
+.tip{font-size:13px;margin:4px 2px 0;min-height:1.4em}
+pre.ztext{white-space:pre-wrap;font:13px/1.45 ui-monospace,Menlo,monospace;background:#0f1620;border-radius:8px;padding:10px;margin:6px 0;max-height:60vh;overflow:auto}
+select.msel{font-size:16px;padding:8px 10px;border-radius:8px;background:var(--bg);color:var(--ink);border:1px solid var(--grid);min-height:44px}
+.fc .card.im{border-top-color:#5fd39a}.mapbox.tall{aspect-ratio:auto;height:max(320px,calc(100vh - 250px));height:max(320px,calc(100dvh - 250px));max-height:none}.st span input{margin-bottom:4px}
+.fc .card.ai{border-top-color:#c8a2ff}.fc .card.wxr{border-top-color:var(--wind)}.fc .card.dep{border-top-color:var(--hov)}
+.rf{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin:8px 0}.rf label{font-size:13px;color:var(--mute);display:block}.rf input,.rf select{width:100%!important;margin-top:4px;box-sizing:border-box}
+.marks{display:grid;gap:6px;margin:8px 0}.marks button{text-align:left;width:100%;min-height:44px;padding:8px 12px;line-height:1.35}.marks .d{border-color:var(--alarm)}.marks .c{border-color:var(--hov)}
+.sum{font-size:16px;line-height:1.5}.sum p{margin:0 0 8px}.aitext{white-space:pre-wrap;font-size:16px;line-height:1.5}.stale{color:var(--hov);font-size:14px;margin:6px 2px}
+.wk{display:inline-block;width:14px;height:8px;border-radius:2px;margin-right:4px}
+.deps{max-height:330px;overflow:auto;display:grid;gap:4px}.deps button{display:grid;grid-template-columns:86px 1fr 78px;gap:8px;align-items:center;text-align:left;min-height:44px;padding:4px 10px;font-size:14px}.deps .bar{height:12px;border-radius:3px;background:var(--grid);position:relative;overflow:hidden}.deps .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:3px}.deps small{display:block;color:var(--mute);font-size:12px}
+</style></head><body>
+<nav class="tabs"><a href="/">BoatWatch</a><a href="/forecast">Forecasts</a><a href="/route" class="on">Route</a><a href="/map">Map</a><details class="menu"><summary aria-label="Menu: Setup and tools, Guide"><i></i><i></i><i></i></summary><div><a href="/setup">Setup and tools</a><a href="/help">Guide</a></div></details></nav>
+<script>document.addEventListener('click', e => { const m = document.querySelector('.tabs .menu'); if (!m.contains(e.target)) m.open = false; });</script>
+<div class="fc">
+<section class="card mapc ctl">
+ <h1 class="gh">Route</h1>
+ <div class="row" style="align-items:center"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">−</button><button id="bAuto" class="on" aria-pressed="true">Auto route</button><button id="zFit">Whole route</button><button id="zSat">Satellite</button><button id="zSound">Whole sound</button></div>
+ <div class="mapbox" id="mapbox"><div class="sat" id="fsat"></div><svg id="map"></svg><svg id="chart" style="pointer-events:none"></svg><div class="badge" id="satBadge" hidden></div></div>
+ <div class="hint" id="rHint"></div>
+ <div class="hint" id="satHint"></div>
+ <div class="hint" id="wKey" hidden></div>
+ <div class="age" id="rSum" style="margin-top:8px"></div>
+ <div class="marks" id="marks"></div>
+ <div class="plist" id="plist"></div>
+ <div class="row"><button id="bBoat">Start at the boat</button><button id="bRev">Reverse</button><button id="bClear" class="stop">Clear</button></div>
+ <details><summary style="min-height:44px;line-height:44px;cursor:pointer;color:var(--mute)">Depth and distance off</summary>
+  <div class="rf"><label>Least depth at low tide, ft<input id="iMin" inputmode="numeric"></label><label>Stay off land and rocks, ft<input id="iOff" inputmode="numeric"></label></div>
+  <div class="note">Use your draft plus a good margin. Charts here often show everything from 0 to 60 ft as one area, so the route keeps to deeper water where it can and flags where it can't.</div></details>
+ <div class="note" id="gridNote"></div>
+ <div class="note"><b>A planning draft, not a course to steer.</b> Not every rock is charted, some surveys are old, and spots can be a few hundred feet off. Check the whole route on your plotter. Currents, traffic and ice are not included. Never send it to an autopilot.</div>
+</section>
+
+<section class="card dl ctl">
+ <h1 class="gh">Trip</h1>
+ <div class="rf"><label>Cruising speed, kt<input id="iKt" inputmode="decimal" placeholder="like 18"></label><label>Departure<input id="iDep" type="datetime-local" step="900"></label></div>
+ <div class="row"><button class="big" id="bGo">Get weather and summary</button></div>
+ <div class="prog" id="prog" aria-live="polite"></div>
+</section>
+
+<section class="card ai ctl" id="aiCard">
+ <h1 class="gh">Summary</h1>
+ <div class="sum" id="plain"><div class="note">Set a route, speed and departure time, then tap Get weather and summary.</div></div>
+ <h2 id="aiH" hidden>AI summary</h2>
+ <div class="stale" id="aiOld" hidden></div>
+ <div class="aitext" id="aiText" aria-live="polite"></div>
+ <div class="note" id="aiNote"></div>
+ <div class="row"><button id="bAi">Write AI summary</button><button id="bCopy">Copy for the Claude app</button></div>
+ <details id="aiSet"><summary style="min-height:44px;line-height:44px;cursor:pointer;color:var(--mute)">AI setup</summary>
+  <div class="note">The AI summary needs an API key from <b>platform.claude.com</b> (separate from a Claude subscription, paid by use). A summary costs well under a cent with the default model. Set a low monthly spending limit there. The key stays in this browser only: it isn't sent to the boat device, other screens, backups or GitHub.</div>
+  <div class="rf"><label>API key<input id="iKey" type="password" autocomplete="off" placeholder="sk-ant-..."></label><label>Model<select id="iAim" class="msel"><option value="claude-haiku-5-5">Haiku 5.5 (cheapest)</option><option value="claude-sonnet-5-6">Sonnet 5.6 (better writing)</option></select></label></div>
+  <div class="row"><button id="bKey">Save key</button><button id="bNoKey" class="stop">Remove key</button></div>
+  <div class="note">No key? <b>Copy for the Claude app</b> copies this trip's facts so you can paste them into Claude and get the same summary.</div></details>
+</section>
+
+<section class="card dep ctl" id="depCard" hidden>
+ <h1 class="gh">Compare departure times</h1>
+ <div class="note" id="depNote"></div>
+ <div class="deps" id="deps"></div>
+</section>
+
+<section class="card wxr ctl" id="wxCard" hidden>
+ <h1 class="gh">Weather along the route</h1>
+ <div class="row" style="align-items:center"><label for="mSel" style="color:var(--mute);font-size:14px">Model:</label><select id="mSel" class="msel"></select></div>
+ <div class="scroll" id="wxT"></div>
+ <div class="note" id="wxNote"></div>
+</section>
+<p class="note" style="margin:0 4px">Model forecasts from Open-Meteo (CC BY 4.0). Point and zone forecasts from the National Weather Service. Depths and rocks from NOAA electronic charts. Shoreline from GSHHG. Satellite imagery © 2020 Maxar, Alaska Geospatial Office, USGS. Not for navigation.</p>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/web/pws-map.js"></script>
+<script src="/web/imagery.js"></script>
+<script src="/web/common.js"></script>
+<script src="/web/wx.js"></script>
+<script src="/web/router.js"></script>
+<script src="/web/route.js"></script>
+</body></html>

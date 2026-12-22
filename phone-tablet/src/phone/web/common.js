@@ -150,14 +150,14 @@ function mapInput() {
   try { const v = localStorage.getItem(PAGE.satKey); if (v) FSAT = v === '1'; } catch (e) {}
   $('zSat').onclick = () => { FSAT = !FSAT; try { localStorage.setItem(PAGE.satKey, FSAT ? '1' : '0'); } catch (e) {} drawMap(); };
   const box = $('mapbox'), ptrs = new Map();
-  let start = null, moved = false, pinch = null;
+  let start = null, moved = false, pinch = null, held = null;   // held: a point being dragged (Route tab)
   box.addEventListener('pointerdown', ev => {
     box.setPointerCapture(ev.pointerId);
     ptrs.set(ev.pointerId, [ev.clientX, ev.clientY]);
-    if (ptrs.size === 1) { start = { x: ev.clientX, y: ev.clientY, vb: VB.slice(), t: Date.now() }; moved = false; }
+    if (ptrs.size === 1) { start = { x: ev.clientX, y: ev.clientY, vb: VB.slice(), t: Date.now() }; moved = false; held = PAGE.grab ? PAGE.grab(...toMap(ev)) : null; }
     if (ptrs.size === 2) {
       const [a, b] = [...ptrs.values()];
-      pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), vb: VB.slice() }; moved = true;
+      pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), vb: VB.slice() }; moved = true; held = null;
     }
   });
   box.addEventListener('pointermove', ev => {
@@ -174,6 +174,7 @@ function mapInput() {
     if (!start) return;
     const dx = ev.clientX - start.x, dy = ev.clientY - start.y;
     if (Math.hypot(dx, dy) > 8) moved = true;
+    if (moved && held) { held.move(...unproj(...toMap(ev))); drawMap(); return; }
     if (moved) { VB = [start.vb[0] - dx / r.width * start.vb[2], start.vb[1] - dy / r.height * start.vb[3], start.vb[2], start.vb[3]]; drawMap(); }
   });
   const end = ev => {
@@ -181,11 +182,11 @@ function mapInput() {
     ptrs.delete(ev.pointerId);
     if (ptrs.size < 2) pinch = null;
     if (ptrs.size) return;
-    if (start && !moved) tapMap(ev); else saveView();
-    start = null;
+    if (start && !moved) tapMap(ev); else if (held && start) held.drop(); else saveView();
+    start = null; held = null;
   };
   box.addEventListener('pointerup', end);
-  box.addEventListener('pointercancel', ev => { ptrs.delete(ev.pointerId); start = null; pinch = null; });
+  box.addEventListener('pointercancel', ev => { ptrs.delete(ev.pointerId); if (held && moved) held.drop(); start = null; pinch = null; held = null; });
   box.addEventListener('wheel', ev => { ev.preventDefault(); const [x, y] = toMap(ev); zoom(ev.deltaY > 0 ? 1.25 : 0.8, x, y); }, { passive: false });
 }
 function tapMap(ev) {

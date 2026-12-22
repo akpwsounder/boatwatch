@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- BoatWatch Pi, built by build/build.py from phone-tablet/src/phone/web/map.html, version 2026-12-21h --><html lang="en"><head><meta charset="utf-8">
+<!-- BoatWatch Pi, built by build/build.py from phone-tablet/src/phone/web/map.html, version 2026-12-21j --><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BoatWatch map</title>
 <style>
@@ -18,6 +18,7 @@ main{padding:0 12px 16px;display:grid;gap:14px;align-items:start}
 h2{font-size:14px;font-weight:600;margin:2px 4px 8px;color:var(--mute)}
 .sat{position:absolute;inset:0;overflow:hidden;border-radius:8px;filter:brightness(1.5)}
 .sat img{position:absolute;max-width:none}
+.heat{position:absolute;inset:0;width:100%;height:100%;border-radius:8px}.heat[hidden]{display:none}
 .satnote{font-size:12px;color:var(--mute);margin:4px 2px 0}
 .plot.on-sat svg{--grid:rgba(255,255,255,.3)}
 .plot.on-sat svg text{fill:#fff!important;paint-order:stroke;stroke:#0b1118;stroke-width:3px;stroke-linejoin:round}
@@ -76,7 +77,7 @@ svg text{fill:var(--mute);font-size:11px}
 .tabs{display:flex;gap:6px;margin:8px 12px 0}
 .tabs a{flex:1;text-align:center;min-height:44px;line-height:44px;border-radius:10px 10px 0 0;background:#0f1620;color:var(--mute);text-decoration:none;font-weight:600}
 .tabs a.on{background:var(--panel);color:var(--ink);border-top:3px solid var(--gust)}
-.tabs{gap:4px}.tabs a{font-size:15px;white-space:nowrap}
+.tabs{gap:4px}.tabs a{font-size:15px;white-space:nowrap}@media(max-width:460px){.tabs{gap:3px;margin-left:8px;margin-right:8px}.tabs>a{flex:1 1 auto;font-size:14px;padding:0 2px}}
 .tabs .menu{flex:0 0 46px;position:relative;margin:0;border-radius:10px 10px 0 0;background:#0f1620;color:var(--mute)}.tabs .menu.on{background:var(--panel);color:var(--ink);border-top:3px solid #338ced}
 .tabs .menu summary{list-style:none;cursor:pointer;height:44px;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px}.tabs .menu summary::after{content:none}.tabs .menu summary::-webkit-details-marker{display:none}
 .tabs .menu i{display:block;width:20px;height:2.5px;border-radius:2px;background:currentColor}
@@ -126,7 +127,7 @@ pre.ztext{white-space:pre-wrap;font:13px/1.45 ui-monospace,Menlo,monospace;backg
 select.msel{font-size:16px;padding:8px 10px;border-radius:8px;background:var(--bg);color:var(--ink);border:1px solid var(--grid);min-height:44px}
 .fc .card.im{border-top-color:#5fd39a}.mapbox.tall{aspect-ratio:auto;height:max(320px,calc(100vh - 250px));height:max(320px,calc(100dvh - 250px));max-height:none}.st span input{margin-bottom:4px}
 </style></head><body>
-<nav class="tabs"><a href="/">BoatWatch Pi</a><a href="/forecast">Forecasts</a><a href="/map" class="on">Map</a><details class="menu"><summary aria-label="Menu: Setup and tools, Guide"><i></i><i></i><i></i></summary><div><a href="/setup">Setup and tools</a></div></details></nav>
+<nav class="tabs"><a href="/">BoatWatch Pi</a><a href="/forecast">Forecasts</a><a href="/route">Route</a><a href="/map" class="on">Map</a><details class="menu"><summary aria-label="Menu: Setup and tools, Guide"><i></i><i></i><i></i></summary><div><a href="/setup">Setup and tools</a></div></details></nav>
 <script>document.addEventListener('click', e => { const m = document.querySelector('.tabs .menu'); if (!m.contains(e.target)) m.open = false; });</script>
 <div class="fc">
 <section class="card mapc ctl">
@@ -516,14 +517,14 @@ function mapInput() {
   try { const v = localStorage.getItem(PAGE.satKey); if (v) FSAT = v === '1'; } catch (e) {}
   $('zSat').onclick = () => { FSAT = !FSAT; try { localStorage.setItem(PAGE.satKey, FSAT ? '1' : '0'); } catch (e) {} drawMap(); };
   const box = $('mapbox'), ptrs = new Map();
-  let start = null, moved = false, pinch = null;
+  let start = null, moved = false, pinch = null, held = null;   // held: a point being dragged (Route tab)
   box.addEventListener('pointerdown', ev => {
     box.setPointerCapture(ev.pointerId);
     ptrs.set(ev.pointerId, [ev.clientX, ev.clientY]);
-    if (ptrs.size === 1) { start = { x: ev.clientX, y: ev.clientY, vb: VB.slice(), t: Date.now() }; moved = false; }
+    if (ptrs.size === 1) { start = { x: ev.clientX, y: ev.clientY, vb: VB.slice(), t: Date.now() }; moved = false; held = PAGE.grab ? PAGE.grab(...toMap(ev)) : null; }
     if (ptrs.size === 2) {
       const [a, b] = [...ptrs.values()];
-      pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), vb: VB.slice() }; moved = true;
+      pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), vb: VB.slice() }; moved = true; held = null;
     }
   });
   box.addEventListener('pointermove', ev => {
@@ -540,6 +541,7 @@ function mapInput() {
     if (!start) return;
     const dx = ev.clientX - start.x, dy = ev.clientY - start.y;
     if (Math.hypot(dx, dy) > 8) moved = true;
+    if (moved && held) { held.move(...unproj(...toMap(ev))); drawMap(); return; }
     if (moved) { VB = [start.vb[0] - dx / r.width * start.vb[2], start.vb[1] - dy / r.height * start.vb[3], start.vb[2], start.vb[3]]; drawMap(); }
   });
   const end = ev => {
@@ -547,11 +549,11 @@ function mapInput() {
     ptrs.delete(ev.pointerId);
     if (ptrs.size < 2) pinch = null;
     if (ptrs.size) return;
-    if (start && !moved) tapMap(ev); else saveView();
-    start = null;
+    if (start && !moved) tapMap(ev); else if (held && start) held.drop(); else saveView();
+    start = null; held = null;
   };
   box.addEventListener('pointerup', end);
-  box.addEventListener('pointercancel', ev => { ptrs.delete(ev.pointerId); start = null; pinch = null; });
+  box.addEventListener('pointercancel', ev => { ptrs.delete(ev.pointerId); if (held && moved) held.drop(); start = null; pinch = null; held = null; });
   box.addEventListener('wheel', ev => { ev.preventDefault(); const [x, y] = toMap(ev); zoom(ev.deltaY > 0 ? 1.25 : 0.8, x, y); }, { passive: false });
 }
 function tapMap(ev) {

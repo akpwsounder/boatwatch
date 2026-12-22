@@ -134,7 +134,8 @@ def pi_page(name, out, scripts):
     print("Built pi/%s (%d KB)" % (out, len(page) // 1024))
 
 
-pi_page("forecast.html", "bw-pi-forecast.html", ("pws-map.js", "imagery.js", "common.js", "forecast.js"))
+pi_page("forecast.html", "bw-pi-forecast.html", ("pws-map.js", "imagery.js", "common.js", "wx.js", "forecast.js"))
+pi_page("route.html", "bw-pi-route.html", ("pws-map.js", "imagery.js", "common.js", "wx.js", "router.js", "route.js"))
 pi_page("map.html", "bw-pi-map.html", ("pws-map.js", "imagery.js", "common.js", "map.js"))
 
 

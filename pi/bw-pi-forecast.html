@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- BoatWatch Pi, built by build/build.py from phone-tablet/src/phone/web/forecast.html, version 2026-12-21h --><html lang="en"><head><meta charset="utf-8">
+<!-- BoatWatch Pi, built by build/build.py from phone-tablet/src/phone/web/forecast.html, version 2026-12-21j --><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BoatWatch forecasts</title>
 <style>
@@ -18,6 +18,7 @@ main{padding:0 12px 16px;display:grid;gap:14px;align-items:start}
 h2{font-size:14px;font-weight:600;margin:2px 4px 8px;color:var(--mute)}
 .sat{position:absolute;inset:0;overflow:hidden;border-radius:8px;filter:brightness(1.5)}
 .sat img{position:absolute;max-width:none}
+.heat{position:absolute;inset:0;width:100%;height:100%;border-radius:8px}.heat[hidden]{display:none}
 .satnote{font-size:12px;color:var(--mute);margin:4px 2px 0}
 .plot.on-sat svg{--grid:rgba(255,255,255,.3)}
 .plot.on-sat svg text{fill:#fff!important;paint-order:stroke;stroke:#0b1118;stroke-width:3px;stroke-linejoin:round}
@@ -76,7 +77,7 @@ svg text{fill:var(--mute);font-size:11px}
 .tabs{display:flex;gap:6px;margin:8px 12px 0}
 .tabs a{flex:1;text-align:center;min-height:44px;line-height:44px;border-radius:10px 10px 0 0;background:#0f1620;color:var(--mute);text-decoration:none;font-weight:600}
 .tabs a.on{background:var(--panel);color:var(--ink);border-top:3px solid var(--gust)}
-.tabs{gap:4px}.tabs a{font-size:15px;white-space:nowrap}
+.tabs{gap:4px}.tabs a{font-size:15px;white-space:nowrap}@media(max-width:460px){.tabs{gap:3px;margin-left:8px;margin-right:8px}.tabs>a{flex:1 1 auto;font-size:14px;padding:0 2px}}
 .tabs .menu{flex:0 0 46px;position:relative;margin:0;border-radius:10px 10px 0 0;background:#0f1620;color:var(--mute)}.tabs .menu.on{background:var(--panel);color:var(--ink);border-top:3px solid #338ced}
 .tabs .menu summary{list-style:none;cursor:pointer;height:44px;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px}.tabs .menu summary::after{content:none}.tabs .menu summary::-webkit-details-marker{display:none}
 .tabs .menu i{display:block;width:20px;height:2.5px;border-radius:2px;background:currentColor}
@@ -127,7 +128,7 @@ table.t tr.win td{color:#5fd39a;font-weight:600}
 pre.ztext{white-space:pre-wrap;font:13px/1.45 ui-monospace,Menlo,monospace;background:#0f1620;border-radius:8px;padding:10px;margin:6px 0;max-height:60vh;overflow:auto}
 select.msel{font-size:16px;padding:8px 10px;border-radius:8px;background:var(--bg);color:var(--ink);border:1px solid var(--grid);min-height:44px}
 </style></head><body>
-<nav class="tabs"><a href="/">BoatWatch Pi</a><a href="/forecast" class="on">Forecasts</a><a href="/map">Map</a><details class="menu"><summary aria-label="Menu: Setup and tools, Guide"><i></i><i></i><i></i></summary><div><a href="/setup">Setup and tools</a></div></details></nav>
+<nav class="tabs"><a href="/">BoatWatch Pi</a><a href="/forecast" class="on">Forecasts</a><a href="/route">Route</a><a href="/map">Map</a><details class="menu"><summary aria-label="Menu: Setup and tools, Guide"><i></i><i></i><i></i></summary><div><a href="/setup">Setup and tools</a></div></details></nav>
 <script>document.addEventListener('click', e => { const m = document.querySelector('.tabs .menu'); if (!m.contains(e.target)) m.open = false; });</script>
 <div class="fc">
 
@@ -540,14 +541,14 @@ function mapInput() {
   try { const v = localStorage.getItem(PAGE.satKey); if (v) FSAT = v === '1'; } catch (e) {}
   $('zSat').onclick = () => { FSAT = !FSAT; try { localStorage.setItem(PAGE.satKey, FSAT ? '1' : '0'); } catch (e) {} drawMap(); };
   const box = $('mapbox'), ptrs = new Map();
-  let start = null, moved = false, pinch = null;
+  let start = null, moved = false, pinch = null, held = null;   // held: a point being dragged (Route tab)
   box.addEventListener('pointerdown', ev => {
     box.setPointerCapture(ev.pointerId);
     ptrs.set(ev.pointerId, [ev.clientX, ev.clientY]);
-    if (ptrs.size === 1) { start = { x: ev.clientX, y: ev.clientY, vb: VB.slice(), t: Date.now() }; moved = false; }
+    if (ptrs.size === 1) { start = { x: ev.clientX, y: ev.clientY, vb: VB.slice(), t: Date.now() }; moved = false; held = PAGE.grab ? PAGE.grab(...toMap(ev)) : null; }
     if (ptrs.size === 2) {
       const [a, b] = [...ptrs.values()];
-      pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), vb: VB.slice() }; moved = true;
+      pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), vb: VB.slice() }; moved = true; held = null;
     }
   });
   box.addEventListener('pointermove', ev => {
@@ -564,6 +565,7 @@ function mapInput() {
     if (!start) return;
     const dx = ev.clientX - start.x, dy = ev.clientY - start.y;
     if (Math.hypot(dx, dy) > 8) moved = true;
+    if (moved && held) { held.move(...unproj(...toMap(ev))); drawMap(); return; }
     if (moved) { VB = [start.vb[0] - dx / r.width * start.vb[2], start.vb[1] - dy / r.height * start.vb[3], start.vb[2], start.vb[3]]; drawMap(); }
   });
   const end = ev => {
@@ -571,11 +573,11 @@ function mapInput() {
     ptrs.delete(ev.pointerId);
     if (ptrs.size < 2) pinch = null;
     if (ptrs.size) return;
-    if (start && !moved) tapMap(ev); else saveView();
-    start = null;
+    if (start && !moved) tapMap(ev); else if (held && start) held.drop(); else saveView();
+    start = null; held = null;
   };
   box.addEventListener('pointerup', end);
-  box.addEventListener('pointercancel', ev => { ptrs.delete(ev.pointerId); start = null; pinch = null; });
+  box.addEventListener('pointercancel', ev => { ptrs.delete(ev.pointerId); if (held && moved) held.drop(); start = null; pinch = null; held = null; });
   box.addEventListener('wheel', ev => { ev.preventDefault(); const [x, y] = toMap(ev); zoom(ev.deltaY > 0 ? 1.25 : 0.8, x, y); }, { passive: false });
 }
 function tapMap(ev) {
@@ -587,17 +589,15 @@ function tapMap(ev) {
 
 </script>
 <script>
-// BoatWatch Forecasts tab.
-// While there's service, the page downloads model forecasts (Open-Meteo), wave forecasts,
-// NWS point forecasts and NWS marine zone forecasts straight from the internet, then sends
-// them to the boat device (phone or BoatWatch Pi) to keep. With no service it shows what the
-// device kept. The device answers /fc/data (what it kept), /fc/save (keep this) and
-// /fc/obs (hourly Ecowitt readings, used with the stations to score the models).
+// BoatWatch weather downloads and model scoring, shared by the Forecasts and Route tabs.
+// Everything comes straight from the internet to this page: model and wave forecasts (Open-Meteo),
+// NWS point and marine zone forecasts, and station readings to score the models.
 'use strict';
 const OM = 'https://api.open-meteo.com/v1/forecast';
 const OM_MARINE = 'https://marine-api.open-meteo.com/v1/marine';
 const OM_PAST = 'https://previous-runs-api.open-meteo.com/v1/forecast';
 const NWS = 'https://api.weather.gov';
+const SEA = 'sea';   // use the models' nearest square over water. Their default prefers land, which can be a mountainside here
 // Models that cover Prince William Sound. Order is only the order they're listed in.
 const MODELS = [
   ['ecmwf_ifs', 'ECMWF IFS 9 km'],
@@ -620,8 +620,6 @@ try { const r = +localStorage.getItem('bwFcRange'); if (RANGES.includes(r)) RANG
 const MIN_SCORE_HOURS = 24;           // hours of readings needed before a model is picked
 const KMH_TO_KT = 1 / 1.852, M_TO_FT = 3.28084;
 const C_MAIN = '#338ced', C_NWS = '#e76624';
-let VAR = 'ws';        // ws (wind) or wg (gusts) on the wind chart
-
 const nwsJSON = url => getJSON(url, { headers: { Accept: 'application/geo+json' } });
 
 // A few downloads at a time
@@ -630,84 +628,6 @@ async function pool(tasks, n = 3) {
   async function run() { while (i < tasks.length) { const k = i++; try { out[k] = await tasks[k](); } catch (e) { out[k] = e; } } }
   await Promise.all(Array.from({ length: Math.min(n, tasks.length) }, run));
   return out;
-}
-
-// ---------------------------------------------------------------- keeping data on the device
-function defaults(b) {
-  b = b && typeof b === 'object' ? b : {};
-  b.v = 1;
-  b.points = Array.isArray(b.points) ? b.points : [];
-  b.zones_wanted = Array.isArray(b.zones_wanted) && b.zones_wanted.length ? b.zones_wanted : DEFAULT_ZONES.slice();
-  b.om = b.om || {}; b.waves = b.waves || {}; b.nws = b.nws || {};
-  b.zones = b.zones || null; b.score = b.score && b.score.v === 2 ? b.score : null; b.st_off = Array.isArray(b.st_off) ? b.st_off : DEFAULT_OFF.slice(); b.fetched = b.fetched || null;
-  return b;
-}
-async function load() {
-  try { B = defaults(await getJSON('/fc/data', { timeout: 15000 })); }
-  catch (e) { B = defaults({}); toast('Could not read saved forecasts from the boat device: ' + e.message, true); }
-}
-async function keep(quiet) {
-  B.saved = Math.round(now());
-  try {
-    const r = await fetch('/fc/save', { method: 'POST', body: JSON.stringify(B), headers: { 'Content-Type': 'application/json' } });
-    const j = await r.json();
-    if (j.msg !== 'Saved') throw new Error(j.msg);
-    if (!quiet) toast('Saved on the boat device');
-    return true;
-  } catch (e) { toast('Not saved on the boat device: ' + e.message, true); return false; }
-}
-
-// ---------------------------------------------------------------- downloading
-let busy = false;
-const progLines = [];
-function prog(line, bad) {
-  progLines.push(bad ? '<span class="bad">' + esc(line) + '</span>' : esc(line));
-  $('prog').innerHTML = progLines.join('\n');
-}
-
-async function download() {
-  if (busy) return;
-  busy = true; $('bDl').disabled = true; progLines.length = 0; $('prog').innerHTML = '';
-  let good = 0;
-  try {
-    const pts = B.points;
-    prog('Downloading the NWS marine zone forecasts...');
-    try { B.zones = await getZones(B.zones_wanted); good++; prog('  ' + Object.keys(B.zones.text).length + ' zones'); }
-    catch (e) { prog('  Zones failed: ' + e.message, true); }
-
-    if (pts.length) {
-      prog('Downloading ' + MODELS.length + ' models for ' + pts.length + ' point' + (pts.length > 1 ? 's' : '') + '...');
-      const res = await pool(MODELS.map(([m]) => () => getModel(m, pts)));
-      const om = {}; let ok = 0;
-      res.forEach((r, i) => {
-        const m = MODELS[i][0];
-        if (r instanceof Error) { prog('  ' + MNAME[m] + ': ' + r.message, true); return; }
-        ok++; pts.forEach((p, k) => { (om[p.id] = om[p.id] || {})[m] = r[k]; });
-      });
-      if (ok) { B.om = om; B.fetched = Math.round(now()); good++; prog('  ' + ok + ' of ' + MODELS.length + ' models'); }
-
-      prog('Downloading wave forecasts...');
-      try { const w = await getWaves(pts); B.waves = {}; pts.forEach((p, k) => B.waves[p.id] = w[k]); good++; }
-      catch (e) { prog('  Waves failed: ' + e.message, true); }
-
-      prog('Downloading NWS point forecasts...');
-      const nr = await pool(pts.map(p => () => getNwsPoint(p)), 2);
-      const nws = {}; let nok = 0;
-      nr.forEach((r, k) => {
-        if (r instanceof Error) { nws[pts[k].id] = { err: r.message }; prog('  ' + pts[k].name + ': ' + r.message, true); }
-        else { nws[pts[k].id] = r; nok++; }
-      });
-      B.nws = nws; if (nok) good++;
-    } else prog('No points on the map yet, so no point forecasts. Tap the water to add one.');
-
-    prog('Checking the models against buoys and weather stations...');
-    try { B.score = await scoreModels(); good++; prog('  ' + B.score.stations.length + ' stations with wind readings'); }
-    catch (e) { prog('  Scoring failed: ' + e.message, true); }
-  } finally {
-    if (good) { if (await keep(true)) prog('Saved on the boat device. It will show with no service.'); }
-    else prog('Nothing downloaded. Check the phone has service, then try again.', true);
-    busy = false; $('bDl').disabled = false; render();
-  }
 }
 
 function compact(h, keys) {
@@ -720,7 +640,7 @@ async function getModel(model, pts) {
   const q = new URLSearchParams({
     latitude: pts.map(p => p.lat.toFixed(4)).join(','), longitude: pts.map(p => p.lon.toFixed(4)).join(','),
     hourly: 'wind_speed_10m,wind_gusts_10m,wind_direction_10m', wind_speed_unit: 'kn',
-    forecast_days: '8', timeformat: 'unixtime', timezone: 'GMT', models: model });
+    forecast_days: '8', timeformat: 'unixtime', timezone: 'GMT', models: model, cell_selection: SEA });
   let j = await getJSON(OM + '?' + q);
   j = Array.isArray(j) ? j : [j];
   return j.map(x => {
@@ -801,6 +721,22 @@ function splitCwf(text) {
   }
   return out;
 }
+// The outlines of the marine zones, so a route can tell which ones it goes through
+async function getZoneShapes(zs) {
+  const j = await getJSON(NWS + '/zones?include_geometry=true&id=' + zs.map(z => 'PKZ' + z).join(','), { headers: { Accept: 'application/geo+json' }, timeout: 60000 }), out = {};
+  for (const f of j.features || []) {
+    const z = /PKZ(\d{3})/.exec((f.properties || {}).id || ''), g = f.geometry; if (!z || !g) continue;
+    const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : (g.geometries || []).flatMap(x => x.type === 'Polygon' ? [x.coordinates] : x.coordinates || []);
+    out[z[1]] = polys.flat().map(r => r.map(p => [Math.round(p[0] * 500) / 500, Math.round(p[1] * 500) / 500]).filter((p, i, a) => !i || p[0] !== a[i - 1][0] || p[1] !== a[i - 1][1])).filter(r => r.length > 3);
+  }
+  if (!Object.keys(out).length) throw new Error('no zone outlines');
+  return out;
+}
+function inRings(lat, lon, rings) {
+  let hit = false;
+  for (const r of rings) for (let i = 0, k = r.length - 1; i < r.length; k = i++) if ((r[i][1] > lat) !== (r[k][1] > lat) && lon < (r[k][0] - r[i][0]) * (lat - r[i][1]) / (r[k][1] - r[i][1]) + r[i][0]) hit = !hit;
+  return hit;
+}
 async function getZones(wanted) {
   const text = {}, names = {}; let issued = null, missing = wanted.slice();
   for (const off of CWF_OFFICES) {
@@ -867,7 +803,7 @@ async function getPast(model, sts, days) {
   const q = new URLSearchParams({
     latitude: sts.map(c => c.lat.toFixed(4)).join(','), longitude: sts.map(c => c.lon.toFixed(4)).join(','),
     hourly: v.join(','), wind_speed_unit: 'kn', past_days: String(Math.min(92, days + 1)), forecast_days: '1',
-    timeformat: 'unixtime', timezone: 'GMT', models: model });
+    timeformat: 'unixtime', timezone: 'GMT', models: model, cell_selection: SEA });
   const j = await getJSON(OM_PAST + '?' + q);
   return Array.isArray(j) ? j : [j];
 }
@@ -969,6 +905,96 @@ function nearStation(p) {
   const d = B.score.stations.map(s => [Math.hypot((s.lat - p.lat) * 60, (s.lon - p.lon) * 60 * Math.cos(p.lat * Math.PI / 180)), s]).sort((a, b) => a[0] - b[0]);
   for (const [nm, s] of d) { const x = summary(s.id); if (x.best) return nm <= 40 ? { name: s.name, nm, best: x.best, err: x.err } : null; }
   return null;
+}
+
+
+</script>
+<script>
+// BoatWatch Forecasts tab.
+// While there's service, the page downloads model forecasts (Open-Meteo), wave forecasts,
+// NWS point forecasts and NWS marine zone forecasts straight from the internet, then sends
+// them to the boat device (phone or BoatWatch Pi) to keep. With no service it shows what the
+// device kept. The device answers /fc/data (what it kept), /fc/save (keep this) and
+// /fc/obs (hourly Ecowitt readings, used with the stations to score the models).
+'use strict';
+let VAR = 'ws';        // ws (wind) or wg (gusts) on the wind chart
+
+// ---------------------------------------------------------------- keeping data on the device
+function defaults(b) {
+  b = b && typeof b === 'object' ? b : {};
+  b.v = 1;
+  b.points = Array.isArray(b.points) ? b.points : [];
+  b.zones_wanted = Array.isArray(b.zones_wanted) && b.zones_wanted.length ? b.zones_wanted : DEFAULT_ZONES.slice();
+  b.om = b.om || {}; b.waves = b.waves || {}; b.nws = b.nws || {};
+  b.zones = b.zones || null; b.score = b.score && b.score.v === 2 ? b.score : null; b.st_off = Array.isArray(b.st_off) ? b.st_off : DEFAULT_OFF.slice(); b.fetched = b.fetched || null;
+  return b;
+}
+async function load() {
+  try { B = defaults(await getJSON('/fc/data', { timeout: 15000 })); }
+  catch (e) { B = defaults({}); toast('Could not read saved forecasts from the boat device: ' + e.message, true); }
+}
+async function keep(quiet) {
+  B.saved = Math.round(now());
+  try {
+    const r = await fetch('/fc/save', { method: 'POST', body: JSON.stringify(B), headers: { 'Content-Type': 'application/json' } });
+    const j = await r.json();
+    if (j.msg !== 'Saved') throw new Error(j.msg);
+    if (!quiet) toast('Saved on the boat device');
+    return true;
+  } catch (e) { toast('Not saved on the boat device: ' + e.message, true); return false; }
+}
+
+// ---------------------------------------------------------------- downloading
+let busy = false;
+const progLines = [];
+function prog(line, bad) {
+  progLines.push(bad ? '<span class="bad">' + esc(line) + '</span>' : esc(line));
+  $('prog').innerHTML = progLines.join('\n');
+}
+
+async function download() {
+  if (busy) return;
+  busy = true; $('bDl').disabled = true; progLines.length = 0; $('prog').innerHTML = '';
+  let good = 0;
+  try {
+    const pts = B.points;
+    prog('Downloading the NWS marine zone forecasts...');
+    try { B.zones = await getZones(B.zones_wanted); good++; prog('  ' + Object.keys(B.zones.text).length + ' zones'); }
+    catch (e) { prog('  Zones failed: ' + e.message, true); }
+
+    if (pts.length) {
+      prog('Downloading ' + MODELS.length + ' models for ' + pts.length + ' point' + (pts.length > 1 ? 's' : '') + '...');
+      const res = await pool(MODELS.map(([m]) => () => getModel(m, pts)));
+      const om = {}; let ok = 0;
+      res.forEach((r, i) => {
+        const m = MODELS[i][0];
+        if (r instanceof Error) { prog('  ' + MNAME[m] + ': ' + r.message, true); return; }
+        ok++; pts.forEach((p, k) => { (om[p.id] = om[p.id] || {})[m] = r[k]; });
+      });
+      if (ok) { B.om = om; B.fetched = Math.round(now()); good++; prog('  ' + ok + ' of ' + MODELS.length + ' models'); }
+
+      prog('Downloading wave forecasts...');
+      try { const w = await getWaves(pts); B.waves = {}; pts.forEach((p, k) => B.waves[p.id] = w[k]); good++; }
+      catch (e) { prog('  Waves failed: ' + e.message, true); }
+
+      prog('Downloading NWS point forecasts...');
+      const nr = await pool(pts.map(p => () => getNwsPoint(p)), 2);
+      const nws = {}; let nok = 0;
+      nr.forEach((r, k) => {
+        if (r instanceof Error) { nws[pts[k].id] = { err: r.message }; prog('  ' + pts[k].name + ': ' + r.message, true); }
+        else { nws[pts[k].id] = r; nok++; }
+      });
+      B.nws = nws; if (nok) good++;
+    } else prog('No points on the map yet, so no point forecasts. Tap the water to add one.');
+
+    prog('Checking the models against buoys and weather stations...');
+    try { B.score = await scoreModels(); good++; prog('  ' + B.score.stations.length + ' stations with wind readings'); }
+    catch (e) { prog('  Scoring failed: ' + e.message, true); }
+  } finally {
+    if (good) { if (await keep(true)) prog('Saved on the boat device. It will show with no service.'); }
+    else prog('Nothing downloaded. Check the phone has service, then try again.', true);
+    busy = false; $('bDl').disabled = false; render();
+  }
 }
 
 // ---------------------------------------------------------------- the map (drawn by common.js)

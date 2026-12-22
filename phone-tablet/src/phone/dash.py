@@ -523,6 +523,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body, ctype = web_file("map.html")
         elif self.path.startswith("/forecast"):
             body, ctype = web_file("forecast.html")
+        elif self.path == "/route":
+            body, ctype = web_file("route.html")
+        elif self.path == "/rt/data":
+            body, ctype = forecast.load(forecast.ROUTE_FILE), "application/json"
         elif self.path.startswith("/fc/data"):
             body, ctype = forecast.load(), "application/json"
         elif self.path.startswith("/fc/obs"):
@@ -569,6 +573,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             if self.path.startswith("/fc/save"):   # the Forecasts page keeping what it downloaded
                 m = forecast.save(raw)
+            elif self.path == "/rt/save":           # the Route page keeping its route, weather and summary
+                m = forecast.save(raw, forecast.ROUTE_FILE)
             elif self.path.startswith("/img/cmd"):
                 m = imagery.web_post(raw)
             else:

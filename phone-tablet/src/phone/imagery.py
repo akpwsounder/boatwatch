@@ -427,7 +427,15 @@ CHART_LAYERS = (("Depth_Contour_line", "contour"), ("Sounding_point", "sounding"
                 ("Underwater_Awash_Rock_point", "rock"), ("Obstruction_point", "obstruction"),
                 ("Wreck_point", "wreck"), ("Pile_point", "pile"), ("Land_Area_point", "islet"),
                 ("Obstruction_area", "obstruction"), ("Wreck_area", "wreck"), ("Obstruction_line", "obstruction"))
-CHART_FIELDS = ("VALDCO", "Z", "VALSOU", "WATLEV", "OBJNAM", "INFORM", "CATOBS", "CATWRK")
+CHART_FIELDS = ("VALDCO", "Z", "VALSOU", "WATLEV", "OBJNAM", "INFORM", "CATOBS", "CATWRK", "DRVAL1", "DRVAL2")
+# For the Route tab: depth areas and everything solid, painted onto a grid of about 145 ft squares
+ROUTE_LAYERS = (("Depth_Area", "depth"), ("Dredged_Area", "depth"), ("Land_Area", "land"), ("Land_Area_line", "land"),
+                ("Shoreline_Construction_area", "land"), ("Shoreline_Construction_line", "land"),
+                ("Floating_Dock_area", "land"), ("Floating_Dock_line", "land"), ("Marine_Farm_Culture_area", "land"))
+ROUTE_MUST = ("Depth_Area", "Land_Area")        # no route grid without these; the rest may be missing from a chart set
+ROUTE_LAT, ROUTE_LON = 0.0004, 0.0008           # size of a square in degrees
+ROUTE_PAGE = 200                                # these shapes are big, so fewer at a time
+NO_DEPTH = 255
 SAME_ROCK_M = 60           # a wider chart's rock this close to one on the detailed chart is the same rock
 
 _chart_job = {"state": "idle"}
@@ -491,7 +499,7 @@ def _chart_get(path, job, **q):
     raise OSError("no answer from NOAA's chart server (%s)" % (getattr(err, "reason", None) or err))
 
 
-def _chart_layer(service, layer, job, **more):
+def _chart_layer(service, layer, job, size=CHART_PAGE, **more):
     """Every feature of one layer in our area, a page at a time."""
     s, w, n, e = CHART_BOX
     info = _chart_get("/%s/MapServer/%d" % (service, layer), job)
@@ -504,13 +512,128 @@ def _chart_layer(service, layer, job, **more):
     fields = ",".join(f for f in CHART_FIELDS + ("CATCOV",) if f in names) or oid
     while got < total:
         page = _chart_get(path, job, outSR=4326, geometryPrecision=5, outFields=fields, orderByFields=oid,
-                          resultOffset=got, resultRecordCount=CHART_PAGE, **dict(q, **more)).get("features") or []
+                          resultOffset=got, resultRecordCount=size, **dict(q, **more)).get("features") or []
         if not page:
             break
         got += len(page)
         yield from page
     if got != total:
         raise OSError("NOAA sent %d of %d features. Try again" % (got, total))
+
+
+class _Grid:
+    """What the chart promises about every square, for finding a route. Two numbers each, in feet at low tide:
+    low:  the least depth the chart allows for there (255: no detailed chart, or not surveyed)
+    top:  the most that can be there if it's shallow. 0 land or dries, 1 a rock or obstruction of unknown
+          depth, 2 to 60 a charted shallow spot, 255 nothing shallow known.
+    Every square a shape touches counts as that shape, so errors go to the safe side."""
+    def __init__(self):
+        s, w, n, e = CHART_BOX
+        self.s, self.w = s, w
+        self.rows, self.cols = int(round((n - s) / ROUTE_LAT)), int(round((e - w) / ROUTE_LON))
+        self.low = bytearray(b"\xff") * (self.rows * self.cols)
+        self.top = bytearray(b"\xff") * (self.rows * self.cols)
+
+    def _spans(self, rings):
+        """(first, last + 1) index of each run of squares whose middle is inside the shape."""
+        rows, cols, s, w = self.rows, self.cols, self.s, self.w
+        hits = {}
+        for g in rings:
+            x1, y1 = (g[0] - w) / ROUTE_LON - 0.5, (g[1] - s) / ROUTE_LAT - 0.5
+            for i in range(2, len(g), 2):
+                x2, y2 = (g[i] - w) / ROUTE_LON - 0.5, (g[i + 1] - s) / ROUTE_LAT - 0.5
+                a, b = math.ceil(min(y1, y2)), math.ceil(max(y1, y2))
+                if a < b:
+                    k = (x2 - x1) / (y2 - y1)
+                    for y in range(max(a, 0), min(b, rows)):
+                        hits.setdefault(y, []).append(x1 + (y - y1) * k)
+                x1, y1 = x2, y2
+        for y, xs in hits.items():
+            xs.sort()
+            for i in range(0, len(xs) - 1, 2):
+                a, b = max(0, math.ceil(xs[i])), min(cols, math.ceil(xs[i + 1]))
+                if a < b:
+                    yield y * cols + a, y * cols + b
+
+    def paint(self, rings, low, top):
+        for a, b in self._spans(rings):
+            self.low[a:b] = bytes((low,)) * (b - a)
+            self.top[a:b] = bytes((top,)) * (b - a)
+
+    def edge(self, rings, low, top):
+        """Every square the outline passes through, keeping the shallower of what's there and this."""
+        for g in rings:
+            x1, y1 = (g[0] - self.w) / ROUTE_LON, (g[1] - self.s) / ROUTE_LAT
+            self._mark(int(y1 // 1), int(x1 // 1), low, top)
+            for i in range(2, len(g), 2):
+                x2, y2 = (g[i] - self.w) / ROUTE_LON, (g[i + 1] - self.s) / ROUTE_LAT
+                n = int(max(abs(x2 - x1), abs(y2 - y1)) * 3) + 1
+                for k in range(1, n + 1):
+                    self._mark(int((y1 + (y2 - y1) * k / n) // 1), int((x1 + (x2 - x1) * k / n) // 1), low, top)
+                x1, y1 = x2, y2
+
+    def _mark(self, y, x, low, top):
+        if 0 <= y < self.rows and 0 <= x < self.cols:
+            i = y * self.cols + x
+            if self.low[i] > low:
+                self.low[i] = low
+            if self.top[i] > top:
+                self.top[i] = top
+
+    def danger(self, lat, lon, ft):
+        """A rock, wreck, obstruction or shallow sounding. ft None: depth unknown."""
+        self._mark(int((lat - self.s) / ROUTE_LAT // 1), int((lon - self.w) / ROUTE_LON // 1), 255, 1 if ft is None else min(254, max(1, ft)))
+
+    def danger_area(self, rings, ft, closed):
+        top = 1 if ft is None else min(254, max(1, ft))
+        if closed:
+            for a, b in self._spans(rings):
+                self.top[a:b] = bytes(v if v < top else top for v in self.top[a:b])
+        self.edge(rings, 255, top)
+
+
+def _flat(parts):
+    """A shape's rings as arrays of lon, lat, lon, lat... (far smaller in memory than lists)."""
+    return [array.array("d", (v for p in r for v in p[:2])) for r in parts if len(r) > 1]
+
+
+def _route_grid(job, layers, outlines, dangers, areas):
+    """Wider charts first, then the detailed charts over them, then everything known to be shallow."""
+    grid = _Grid()
+    for band in ("Approach", "Harbor"):
+        shapes = {"depth": [], "land": []}
+        for service, name, layer, suffix, kind in layers:
+            if name != band:
+                continue
+            for f in _chart_layer(service, layer, job, size=ROUTE_PAGE, maxAllowableOffset=0.0001):
+                g, a = f.get("geometry") or {}, f["attributes"]
+                parts = _flat(g.get("rings") or g.get("paths") or [])
+                if parts and kind == "land":
+                    shapes["land"].append((parts, "rings" in g))
+                elif parts:
+                    low, top = feet(a.get("DRVAL1")), feet(a.get("DRVAL2"))
+                    low = max(0, min(254, low or 0))
+                    shapes["depth"].append((low, NO_DEPTH if top is None or top > 60 else max(0, top), parts))
+            job["done"] += 1
+        if band == "Approach" and not (shapes["depth"] and shapes["land"]):
+            raise OSError("NOAA sent no depth areas or land, so nothing was changed")
+        if band == "Harbor":
+            for g in outlines:
+                grid.paint(_flat(g), NO_DEPTH, NO_DEPTH)
+        shapes["depth"].sort(key=lambda x: -x[0])          # shallower ones last, so they win where charts overlap
+        for low, top, parts in shapes["depth"]:
+            grid.paint(parts, low, top)
+        for low, top, parts in shapes["depth"]:
+            grid.edge(parts, low, top)
+        for parts, closed in shapes["land"]:
+            if closed:
+                grid.paint(parts, 0, 0)
+            grid.edge(parts, 0, 0)
+    for la, lo, ft in dangers:
+        grid.danger(la, lo, ft)
+    for parts, ft, closed in areas:
+        grid.danger_area(parts, ft, closed)
+    return grid
 
 
 def _chart_words(a):
@@ -534,6 +657,15 @@ def _chart_build(job):
             if name + "." + suffix not in have:
                 raise OSError("NOAA's charts no longer have a layer called %s, so nothing was changed" % suffix)
             layers.append((service, name, have[name + "." + suffix], suffix, kind))
+    route = []
+    for service, name in CHART_BANDS:
+        have = {x["name"]: x["id"] for x in _chart_get("/%s/MapServer" % service, job)["layers"]}
+        for suffix, kind in ROUTE_LAYERS:
+            if name + "." + suffix in have:
+                route.append((service, name, have[name + "." + suffix], suffix, kind))
+            elif suffix in ROUTE_MUST:
+                raise OSError("NOAA's charts no longer have a layer called %s, so nothing was changed" % suffix)
+    dangers, danger_areas = [], []
     cover = {}
     have = {x["name"]: x["id"] for x in _chart_get("/enc_coverage/MapServer", job)["layers"]}
     for _, name in CHART_BANDS:
@@ -543,7 +675,7 @@ def _chart_build(job):
         raise OSError("NOAA sent no chart outlines, so nothing was changed")
     detailed = _Cover(cover["Harbor"])
     near = {}                                  # hazards on the detailed charts, by position
-    job["total"] = len(layers)
+    job["total"] = len(layers) + len(route) + 1
     areas_n = 0
     for step, (service, band, layer, suffix, kind) in enumerate(layers):
         job["done"] = step
@@ -570,6 +702,8 @@ def _chart_build(job):
                 if a.get("Z") is not None and not (wide and (g["y"], g["x"]) in detailed):
                     put(chart_cell(g["y"], g["x"]), "s", (ix(g["y"]), ix(g["x"]), feet(a["Z"])))
                     n["sounding"] += 1
+                    if feet(a["Z"]) < 60:
+                        dangers.append((g["y"], g["x"], feet(a["Z"])))
             elif "x" in g:
                 la, lo = g["y"], g["x"]
                 k = (int(la * 1000), int(lo * 500))
@@ -581,11 +715,13 @@ def _chart_build(job):
                     continue
                 put(chart_cell(la, lo), "h", (ix(la), ix(lo), kind, a.get("WATLEV"), feet(a.get("VALSOU")), _chart_words(a)))
                 n["hazard"] += 1
+                dangers.append((la, lo, feet(a.get("VALSOU"))))
             else:
                 rings = g.get("rings") or g.get("paths") or []
                 pts = [p for r in rings for p in r]
                 if not pts or (wide and all((p[1], p[0]) in detailed for p in pts)):
                     continue
+                danger_areas.append((_flat(rings), feet(a.get("VALSOU")), "rings" in g))
                 areas_n += 1
                 n["hazard"] += 1
                 item = (areas_n, kind, a.get("WATLEV"), feet(a.get("VALSOU")), _chart_words(a), 1 if "rings" in g else 0,
@@ -597,7 +733,9 @@ def _chart_build(job):
                         put((i, j), "a", item)
     if not n["sounding"] or not n["contour"] or not n["hazard"]:
         raise OSError("NOAA sent no depths or rocks, so nothing was changed")
-    return cells, {"v": 1, "date": int(time.time()), "contours": n["contour"], "soundings": n["sounding"],
+    job["done"] = len(layers)
+    grid = _route_grid(job, route, cover["Harbor"], dangers, danger_areas)
+    return cells, grid, {"v": 2, "grid": {"s": grid.s, "w": grid.w, "dlat": ROUTE_LAT, "dlon": ROUTE_LON, "rows": grid.rows, "cols": grid.cols}, "date": int(time.time()), "contours": n["contour"], "soundings": n["sounding"],
                    "hazards": n["hazard"], "cover": cover["Harbor"] + cover["Approach"], "credit": CHART_CREDIT}
 
 
@@ -605,8 +743,12 @@ def _chart_run(job):
     new, old = CHART_FOLDER + ".new", CHART_FOLDER + ".old"
     try:
         shutil.rmtree(new, ignore_errors=True)
-        cells, meta = _chart_build(job)
+        cells, grid, meta = _chart_build(job)
         os.makedirs(new)
+        with gzip.open(os.path.join(new, "grid.gz"), "wb", compresslevel=6) as f:
+            f.write(grid.low)
+            f.write(grid.top)
+        del grid
         for (i, j), c in cells.items():
             if "c" in c:
                 c["c"] = [[ft] + run.tolist() for ft, run in c["c"]]
@@ -621,7 +763,7 @@ def _chart_run(job):
         os.replace(new, CHART_FOLDER)
         shutil.rmtree(old, ignore_errors=True)
         _chart_meta[0] = None
-        msg, state = "Chart saved: {:,} depths, {:,} rocks and obstructions. It shows with no service.".format(
+        msg, state = "Chart saved: {:,} depths, {:,} rocks and obstructions. It shows with no service, and the Route tab can use it.".format(
             meta["soundings"], meta["hazards"]), "done"
     except Exception as e:
         kept = " The chart you had is still there." if os.path.isdir(CHART_FOLDER) else ""
@@ -641,7 +783,7 @@ def chart_start():
         if shutil.disk_usage(os.path.expanduser("~")).free < KEEP_FREE + 100_000_000:
             return "Not enough free storage: needs about 300 MB free."
         _chart_cancel.clear()
-        _chart_job = {"state": "running", "done": 0, "total": len(CHART_BANDS) * len(CHART_LAYERS), "bytes": 0, "msg": ""}
+        _chart_job = {"state": "running", "done": 0, "total": len(CHART_BANDS) * (len(CHART_LAYERS) + len(ROUTE_LAYERS)) + 1, "bytes": 0, "msg": ""}
         threading.Thread(target=_chart_run, args=(_chart_job,), daemon=True).start()
     return "Downloading depths and rocks"
 
@@ -658,6 +800,12 @@ def chart_info():
 
 def chart_web(path):
     """/img/chart (what's saved, progress) and /img/chart/<row>/<column> (one square)."""
+    if path == "/img/chart/grid":              # for the Route tab
+        try:
+            with open(os.path.join(CHART_FOLDER, "grid.gz"), "rb") as f:
+                return 200, f.read(), "application/octet-stream", "max-age=604800"
+        except OSError:
+            return 404, b"", "text/plain", "no-store"
     m = re.fullmatch(r"/img/chart/(\d{1,4})/(\d{1,4})", path)
     if not m:
         return 200, json.dumps(chart_info(), separators=(",", ":")).encode(), "application/json", "no-store"

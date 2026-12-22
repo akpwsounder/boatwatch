@@ -32,7 +32,7 @@ h3{font-size:15px;margin:10px 0 4px}
 .tabs .menu i{display:block;width:20px;height:2.5px;border-radius:2px;background:currentColor}
 .tabs .menu div{position:absolute;right:0;top:48px;z-index:60;width:190px;padding:6px;border-radius:10px;background:#1b2633;border:1px solid #344a63;box-shadow:0 6px 22px rgba(0,0,0,.5)}
 .tabs .menu div a,.tabs .menu div a.on{display:block;text-align:left;padding:0 12px;border:0;border-radius:8px;background:none;color:var(--ink);font-size:16px;line-height:48px}.tabs .menu div a.on{background:#163a5f}
-</style></head><body><nav class="tabs"><a href="/">BoatWatch</a><a href="/forecast">Forecasts</a><a href="/map">Map</a><details class="menu on"><summary aria-label="Menu: Setup and tools, Guide"><i></i><i></i><i></i></summary><div><a href="/setup">Setup and tools</a><a href="/help" class="on">Guide</a></div></details></nav>
+</style></head><body><nav class="tabs"><a href="/">BoatWatch</a><a href="/forecast">Forecasts</a><a href="/route">Route</a><a href="/map">Map</a><details class="menu on"><summary aria-label="Menu: Setup and tools, Guide"><i></i><i></i><i></i></summary><div><a href="/setup">Setup and tools</a><a href="/help" class="on">Guide</a></div></details></nav>
 <script>document.addEventListener('click', e => { const m = document.querySelector('.tabs .menu'); if (!m.contains(e.target)) m.open = false; });</script><div class="wrap">
 <h1>BoatWatch guide</h1>
 <p class="sub">Offline wind and anchor alarms.</p>
@@ -82,6 +82,15 @@ h3{font-size:15px;margin:10px 0 4px}
 <li><b>Fog</b>: air within 4°F of dew point in light wind (2°F and 97% humidity: likely).</li>
 <li><b>Freezing spray</b>: 28°F or colder with 17 kt or more. Spoken once.</li>
 <li><b>Pressure tile</b> (3 h change): under 0.5 steady, 1.5 to 3 wind may build in a day, 3 to 4 within 12 h, 4 to 6 strong wind in 6 to 12 h, 6+ gale. Use the 48 h chart to spot a slow steady fall.</li>
+</ul></div></details>
+
+<details id="route"><summary>Route tab</summary><div><ul>
+<li><b>First, once:</b> on the Map tab, tap <b>Download depths and rocks</b> (or Update) with service. Auto route needs it.</li>
+<li><b>Route:</b> tap the start, then the end. <b>Auto route</b> finds the shortest way by water that keeps your least depth and distance off where it can. Drag a point to move it, or tap the line to add one in between. With Auto route off, it draws straight lines between your points and checks those.</li>
+<li><b>Red</b> stretches cross charted land, shallow water, a rock or water with no detailed chart. <b>Yellow</b> ones have uncertain depth or run close to land. Tap one in the list to see it. Within 0.3 nm of the start and end the check is too coarse for harbors: go by your plotter and eyes.</li>
+<li><b>It's a draft to check on your plotter, not a course to steer.</b> Not every rock is charted. Currents, ice and traffic aren't included. Never send it to an autopilot.</li>
+<li><b>Weather:</b> enter cruising speed and departure, then <b>Get weather and summary</b> while you have service. The line is colored by the wind when you'd be there. <b>Compare departure times</b> covers the next 3 days: tap one to use it. It all shows later with no service.</li>
+<li><b>AI summary (optional):</b> needs your own API key, entered under AI setup. It writes from the numbers on the page and can be wrong, so check it against the table. It needs service to write one. No key: <b>Copy for the Claude app</b>.</li>
 </ul></div></details>
 
 <details id="forecasts"><summary>Forecasts tab</summary><div><ul>

@@ -44,6 +44,9 @@ Forecasts tab (http://192.168.50.1:8080/forecast): needs bw-pi-forecast.html in 
 folder as this script. The page downloads forecasts in the phone or tablet's browser while
 it has service and keeps them here, and scores the weather models against the wind log.
 
+Route tab (optional): needs bw-pi-route.html in the same folder. Finds a route by water from the
+depths downloaded on the Map tab (needs bw-pi-imagery.py), with the weather along it.
+
 Battery (optional): a Victron Smart Battery Sense on the battery switch common
 post. The Pi reads its Bluetooth "Instant Readout" broadcast, so no pairing and
 no wiring to the Pi. Needs: pip install victron-ble, plus BATTERY_MAC and
@@ -94,7 +97,7 @@ MAG_VARIATION = 16.0       # degrees, east positive; used only if no device on t
 SOURCE_SWITCH_S = 5        # use another device's GPS or heading if the current one goes quiet this long
 N2K_ADDRESS = 200          # preferred network address; moves to a free one if another device has it
 SEND_STALE_S = 60          # stop sending wind or weather if the WS3900 hasn't reported for this long
-VERSION = "bw-pi.py 19"
+VERSION = "bw-pi.py 20"
 MESH_PORT = None           # Meshtastic radio's port; None = find the RAK radio automatically
 MESH_REPEAT_MIN = 5        # repeat shore alerts this often while an alarm is still sounding
 MESH_STATUS_MIN = 60       # "all OK" message to shore this often; 0 turns it off
@@ -102,6 +105,8 @@ MESH_STATUS_MIN = 60       # "all OK" message to shore this often; 0 turns it of
 # Forecasts tab
 FC_PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bw-pi-forecast.html")
 MAP_PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bw-pi-map.html")
+ROUTE_PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bw-pi-route.html")
+ROUTE_FILE = os.path.expanduser("~/bw-pi/route.json")    # the Route tab's route, weather and summary
 FC_FILE = os.path.expanduser("~/bw-pi/forecasts.json")   # what the Forecasts page downloaded
 FC_SCORE_DAYS = 7          # days of wind log used to score the models
 SENSOR_HEIGHT_M = 3.0      # WS3900 height above the water; forecasts are for 10 m
@@ -775,7 +780,7 @@ def status():
 
 
 # ---- Forecasts tab: keep what the page downloaded, and hourly readings for scoring models
-def fc_save(body):
+def fc_save(body, file=FC_FILE):
     if len(body) > FC_MAX_BYTES:
         return "Too much forecast data to keep (%d KB). Remove some points and try again." % (len(body) // 1024)
     try:
@@ -783,16 +788,16 @@ def fc_save(body):
             raise ValueError
     except ValueError:
         return "Forecast data was damaged on the way, not saved. Try again."
-    os.makedirs(os.path.dirname(FC_FILE), exist_ok=True)
-    with open(FC_FILE + ".tmp", "wb") as f:
+    os.makedirs(os.path.dirname(file), exist_ok=True)
+    with open(file + ".tmp", "wb") as f:
         f.write(body)
-    os.replace(FC_FILE + ".tmp", FC_FILE)
+    os.replace(file + ".tmp", file)
     return "Saved"
 
 
-def fc_data():
+def fc_data(file=FC_FILE):
     try:
-        with open(FC_FILE, "rb") as f:
+        with open(file, "rb") as f:
             return f.read()
     except OSError:
         return b"{}"
@@ -869,9 +874,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-        if self.path.startswith("/fc/save"):  # the Forecasts page keeping what it downloaded
+        if self.path in ("/fc/save", "/rt/save"):  # the Forecasts or Route page keeping what it downloaded
             try:
-                msg = fc_save(raw)
+                msg = fc_save(raw, ROUTE_FILE if self.path == "/rt/save" else FC_FILE)
             except OSError as e:
                 msg = "Could not save: %s" % e
             self.reply(json.dumps({"msg": msg}).encode())
@@ -923,14 +928,16 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(json.dumps(status()).encode())
         elif self.path.startswith("/check"):
             self.reply(json.dumps(system_check()).encode())
-        elif self.path.startswith("/forecast") or self.path == "/map":
-            page = MAP_PAGE if self.path == "/map" else FC_PAGE
+        elif self.path.startswith("/forecast") or self.path in ("/map", "/route"):
+            page = {"/map": MAP_PAGE, "/route": ROUTE_PAGE}.get(self.path, FC_PAGE)
             try:
                 with open(page, "rb") as f:
                     self.reply(f.read(), "text/html; charset=utf-8")
             except OSError:
                 self.reply(b"This page is missing. Download " + os.path.basename(page).encode() + b" into the same folder as bw-pi.py "
                            b"(build guide step D1).", "text/plain; charset=utf-8")
+        elif self.path == "/rt/data":
+            self.reply(fc_data(ROUTE_FILE))
         elif self.path.startswith("/fc/data"):
             self.reply(fc_data())
         elif self.path.startswith("/fc/obs"):
@@ -1419,7 +1426,7 @@ button.on{background:#1565c0;font-weight:bold}button.stop{background:#4a2020}
 #sat{position:absolute;inset:0;overflow:hidden;border-radius:10px;filter:brightness(1.5)}#sat img{position:absolute;max-width:none}
 table{width:100%;border-collapse:collapse}td{padding:6px;border-bottom:1px solid #333}
 </style></head><body>
-<div id="tabs" style="display:flex;gap:4px;margin:-4px 0 10px"><a href="/">BoatWatch Pi</a><a href="/forecast">Forecasts</a><a href="/map">Map</a><a href="/setup" aria-label="Setup and tools" style="flex:0 0 46px">&#9776;</a></div>
+<div id="tabs" style="display:flex;gap:4px;margin:-4px 0 10px"><a href="/">BoatWatch Pi</a><a href="/forecast">Forecasts</a><a href="/route">Route</a><a href="/map">Map</a><a href="/setup" aria-label="Setup and tools" style="flex:0 0 46px">&#9776;</a></div>
 <div id="banner">Connecting...</div>
 <button id="silence" onclick="cmd('silence')">SILENCE</button>
 <div id="msg"></div>
