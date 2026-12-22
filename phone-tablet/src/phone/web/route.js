@@ -76,7 +76,9 @@ async function getWeather() {
   if (bad) prog('  ' + bad + ' of ' + ask.length + ' NWS point forecasts failed', true);
   let zones = null;
   try {
-    if (!RT.shapes || RT.shapes.for !== want.join() || now() - RT.shapes.at > 60 * 86400) RT.shapes = { for: want.join(), at: Math.round(now()), z: await getZoneShapes(want) };
+    let sh = RT.shapes;
+    if (!sh || sh.for !== want.join() || now() - sh.at > 60 * 86400 || (sh.missing || []).length) RT.shapes = sh = Object.assign({ for: want.join(), at: Math.round(now()) }, await getZoneShapes(want));
+    if ((sh.missing || []).length) prog('  No outline for NWS zone ' + sh.missing.join(', ') + ', so a forecast for it may be missing here', true);
     for (let nm = 0; nm <= R.nm; nm += Math.max(0.5, R.nm / 200)) { const p = along(nm); for (const z in RT.shapes.z) if (inRings(p.lat, p.lon, RT.shapes.z[z])) zs.add(+z); }
     if (zs.size) zones = await getZones([...zs]); else prog('  This route is outside the marine zones on your Forecasts list', true);
   } catch (e) { prog('  NWS zone forecast failed: ' + e.message, true); }
@@ -127,9 +129,18 @@ function checkWords() {
   return !n ? 'No charted land, rocks or shallow water found on the route with your settings. Not every rock is charted.' + e
     : (d.length ? d.length + ' stretch' + (d.length > 1 ? 'es cross' : ' crosses') + ' charted land, shallow water, a rock or uncharted water. ' : '') + (c.length ? c.length + ' stretch' + (c.length > 1 ? 'es have' : ' has') + ' uncertain depth or run' + (c.length > 1 ? '' : 's') + ' close to land. ' : '') + 'They are listed with the map.' + e;
 }
+// NWS headlines for the zones on the route, like GALE WARNING THROUGH TUESDAY: [[headline, [zones]]]
+function warnings() {
+  const z = RT.wx.zones, by = {};
+  for (const k in (z && z.text) || {}) for (const m of z.text[k].matchAll(/(?:^|\n)\.\.\.([^\n][\s\S]*?)\.\.\.(?=\s*(?:\n|$))/g)) { const h = m[1].replace(/\s+/g, ' ').trim(); (by[h] = by[h] || []).push(k); }
+  return Object.entries(by);
+}
+const zoneGap = () => { const z = RT.wx.zones, gone = [...new Set([...((RT.shapes || {}).missing || []), ...((z && z.missing) || [])])]; return !z ? 'No NWS zone forecast was downloaded, so any small craft, gale or storm warning is not shown here.' : gone.length ? 'No NWS forecast for zone ' + gone.join(', ') + ', so a warning there would not be shown here.' : ''; };
 function plainWords() {
   const m = model(), rows = trip(RT.dep, m), s = score(rows), h = RT.route.nm / RT.kt, end = RT.dep + h * HOUR, out = [];
   if (!s.w) return ['The forecast does not reach this departure time. Pick one in the next 7 days, or get the weather again.'];
+  for (const [h, zs] of warnings()) out.push('<b class="warn">NWS: ' + esc(h) + '</b> (zone ' + zs.join(', ') + ')');
+  if (zoneGap()) out.push('<b class="warn">' + esc(zoneGap()) + '</b>');
   out.push('<b>' + Math.round(RT.route.nm) + ' nm, ' + dur(h) + ' at ' + RT.kt + ' kt.</b> Leave ' + dayhm(RT.dep) + ', arrive ' + dayhm(end) + '.' + (s.dark ? ' Part of it is in the dark.' : ''));
   out.push('Strongest wind: <b>' + Math.round(s.w.ws) + ' kt from the ' + card(s.w.wd) + '</b>, ' + s.w.side + ', ' + place(s.w.nm) + ' around ' + hm(s.w.t) + '. ' + (s.g ? 'Gusts to ' + Math.round(s.g.wg) + ' kt. ' : '')
     + (s.n ? 'NWS has up to ' + Math.round(s.n.nws) + ' kt. ' : '') + (s.v ? 'Waves to ' + s.v.wave.toFixed(1) + ' ft.' : 'No wave forecast covers this route.'));
@@ -151,6 +162,7 @@ function facts() {
     'Forecast downloaded ' + ago(RT.wx.fetched) + '. Main model: ' + MNAME[m] + (bestModel() === m ? ' (closest to local stations this week)' : '') + '.', '', 'Along the route (nm from start, time, wind kt, gust kt, from, relative to the bow, range of all models, NWS wind, waves ft, light):');
   for (const r of rows) L.push([r.nm.toFixed(0), hm(r.t), f(r.ws), f(r.wg), card(r.wd) || '?', r.side || '?', f(r.lo) + '-' + f(r.hi), f(r.nws), r.wave == null ? 'none' : r.wave.toFixed(1), r.day ? 'day' : 'dark'].join(', '));
   L.push('', 'Other departure times (top wind of model or NWS, top gust, top waves):'); for (const d of departures(m)) L.push(dayhm(d.t) + ': ' + f(d.worst) + ' kt, gust ' + (d.g ? f(d.g.wg) : '?') + ', waves ' + (d.v ? d.v.wave.toFixed(1) : 'none') + (d.dark ? ', partly dark' : ''));
+  for (const [h, zs] of warnings()) L.push('', 'NWS WARNING IN EFFECT, zone ' + zs.join(', ') + ': ' + h); if (zoneGap()) L.push('', zoneGap());
   L.push('', 'Chart check (least depth wanted ' + RT.min + ' ft, distance off ' + RT.off + ' ft): ' + checkWords()); for (const k of RT.route.checks || []) L.push('- ' + k.a.toFixed(1) + ' to ' + k.b.toFixed(1) + ' nm: ' + MARK[k.kind][1](k));
   const z = RT.wx.zones; if (z) for (const k in z.text) L.push('', 'NWS zone ' + k + ' forecast' + (z.issued ? ', issued ' + dayhm(z.issued) : '') + ':', z.text[k].slice(0, 2500));
   return L.join('\n');

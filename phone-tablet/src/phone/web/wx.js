@@ -131,15 +131,17 @@ function splitCwf(text) {
   return out;
 }
 // The outlines of the marine zones, so a route can tell which ones it goes through
+// One request per zone: NWS leaves the outlines out of its list of zones. Returns the shapes and the zones that failed.
 async function getZoneShapes(zs) {
-  const j = await getJSON(NWS + '/zones?include_geometry=true&id=' + zs.map(z => 'PKZ' + z).join(','), { headers: { Accept: 'application/geo+json' }, timeout: 60000 }), out = {};
-  for (const f of j.features || []) {
-    const z = /PKZ(\d{3})/.exec((f.properties || {}).id || ''), g = f.geometry; if (!z || !g) continue;
-    const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : (g.geometries || []).flatMap(x => x.type === 'Polygon' ? [x.coordinates] : x.coordinates || []);
-    out[z[1]] = polys.flat().map(r => r.map(p => [Math.round(p[0] * 500) / 500, Math.round(p[1] * 500) / 500]).filter((p, i, a) => !i || p[0] !== a[i - 1][0] || p[1] !== a[i - 1][1])).filter(r => r.length > 3);
-  }
-  if (!Object.keys(out).length) throw new Error('no zone outlines');
-  return out;
+  const got = await pool(zs.map(z => () => getJSON(NWS + '/zones/forecast/PKZ' + z, { headers: { Accept: 'application/geo+json' }, timeout: 60000 }))), z = {}, missing = [];
+  got.forEach((f, i) => {
+    const g = f instanceof Error ? null : f && f.geometry;
+    const polys = !g ? [] : g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : (g.geometries || []).flatMap(x => x.type === 'Polygon' ? [x.coordinates] : x.coordinates || []);
+    if (!polys.length) { missing.push(zs[i]); return; }
+    z[zs[i]] = polys.flat().map(r => r.map(p => [Math.round(p[0] * 500) / 500, Math.round(p[1] * 500) / 500]).filter((p, i, a) => !i || p[0] !== a[i - 1][0] || p[1] !== a[i - 1][1])).filter(r => r.length > 3);
+  });
+  if (missing.length === zs.length) throw new Error('no zone outlines');
+  return { z, missing };
 }
 function inRings(lat, lon, rings) {
   let hit = false;
