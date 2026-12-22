@@ -421,6 +421,7 @@ CHART_CREDIT = "Depths and rocks: NOAA electronic charts"
 CHART_FOLDER = os.path.expanduser("~/bw-chart")
 CHART_BOX = (59.2, -149.8, 61.4, -145.0)       # Prince William Sound, Resurrection Bay, north Gulf
 CHART_PAGE = 1000                              # most features NOAA sends at a time
+CHART_IDS = 100                                # and when asking for them by number
 # More detailed charts first: where one exists, it's used instead of the wider one under it
 CHART_BANDS = (("enc_harbour", "Harbor"), ("enc_approach", "Approach"))
 CHART_LAYERS = (("Depth_Contour_line", "contour"), ("Sounding_point", "sounding"),
@@ -517,8 +518,15 @@ def _chart_layer(service, layer, job, size=CHART_PAGE, **more):
             break
         got += len(page)
         yield from page
+    if not got and total:                      # NOAA sends nothing page by page for some layers: ask by number
+        ids = _chart_get(path, job, returnIdsOnly="true", **q).get("objectIds") or []
+        for i in range(0, len(ids), CHART_IDS):
+            page = _chart_get(path, job, outSR=4326, geometryPrecision=5, outFields=fields,
+                              objectIds=",".join(map(str, ids[i:i + CHART_IDS])), **more).get("features") or []
+            got += len(page)
+            yield from page
     if got != total:
-        raise OSError("NOAA sent %d of %d features. Try again" % (got, total))
+        raise OSError("NOAA sent %d of %d features in layer %s" % (got, total, info.get("name", layer)))
 
 
 class _Grid:
