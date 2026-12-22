@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- BoatWatch Pi, built by build/build.py from phone-tablet/src/phone/web/route.html, version 2026-12-21l --><html lang="en"><head><meta charset="utf-8">
+<!-- BoatWatch Pi, built by build/build.py from phone-tablet/src/phone/web/route.html, version 2026-12-21m --><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BoatWatch route</title>
 <style>
@@ -508,6 +508,7 @@ function drawMap() {
     const [x, y] = proj(here.lat, here.lon);
     h += '<path class="boat" d="M' + x + ' ' + (y - px * 9) + 'L' + (x + px * 6) + ' ' + (y + px * 7) + 'L' + (x - px * 6) + ' ' + (y + px * 7) + 'Z" stroke-width="' + px + '"/>';
   }
+  if (PAGE.under) h += PAGE.under(px);
   B.points.forEach((p, i) => {
     const [x, y] = proj(p.lat, p.lon);
     h += '<g class="pin' + (p.id === SEL ? ' sel' : '') + '"><circle cx="' + x + '" cy="' + y + '" r="' + (px * 11) + '" stroke-width="' + (px * 2) + '"/>'
@@ -589,6 +590,32 @@ function tapMap(ev) {
   const hit = B.points.find(p => { const [a, b] = proj(p.lat, p.lon); return Math.hypot(a - x, b - y) < px * 18; });
   const [lat, lon] = unproj(x, y);
   if (PAGE.tap) PAGE.tap(lat, lon, hit);
+}
+
+// ---------------------------------------------------------------- the planned route, on the Route and Forecasts maps
+// R: the route found ({pts: [[lat, lon]], nm, checks}). The Route page leaves it out to mean its own.
+const apart = (a, b) => Math.hypot((a[0] - b[0]) * 60, (a[1] - b[1]) * 60 * Math.cos((a[0] + b[0]) * Math.PI / 360));
+const bearing = (a, b) => (Math.atan2((b[1] - a[1]) * Math.cos((a[0] + b[0]) * Math.PI / 360), b[0] - a[0]) * 180 / Math.PI + 360) % 360;
+function along(nm, R = RT.route) {         // position and course some miles into the route
+  const p = R.pts; let d = 0;
+  for (let i = 1; i < p.length; i++) {
+    const L = apart(p[i - 1], p[i]);
+    if (d + L >= nm - 1e-9 && L > 0 || i === p.length - 1) { const f = L ? Math.min(1, Math.max(0, (nm - d) / L)) : 0; return { lat: p[i - 1][0] + (p[i][0] - p[i - 1][0]) * f, lon: p[i - 1][1] + (p[i][1] - p[i - 1][1]) * f, crs: bearing(p[i - 1], p[i]) }; }
+    d += L;
+  }
+}
+function slice(a, b, R = RT.route) {       // the bit of the route between two distances
+  const p = R.pts, s = along(a, R), e = along(b, R), out = [[s.lat, s.lon]]; let d = 0;
+  for (let i = 1; i < p.length; i++) { d += apart(p[i - 1], p[i]); if (d > a && d < b) out.push(p[i]); }
+  out.push([e.lat, e.lon]); return out;
+}
+const line = (pts, col, w, px, more) => '<path d="M' + pts.map(p => proj(p[0], p[1]).map(v => v.toFixed(4)).join(' ')).join('L') + '" fill="none" stroke="' + col + '" stroke-width="' + w * px + '" stroke-linejoin="round" stroke-linecap="round" ' + (more || '') + '/>';
+const RED = ['land', 'shallow', 'nochart'];      // kinds of chart check drawn in red; the rest are yellow
+function routeBase(R, stops, px) {              // stretches to look at, and a dark edge for the line. Dashed until a route is found.
+  if (!R) return stops.length > 1 ? line(stops.map(s => [s.lat, s.lon]), '#93a3b5', 2, px, 'stroke-dasharray="' + px * 5 + ' ' + px * 6 + '"') : '';
+  let h = '';
+  for (const m of R.checks || []) { const mid = (m.a + m.b) / 2, half = Math.max((m.b - m.a) / 2, px * 5); h += line(slice(Math.max(0, mid - half), Math.min(R.nm, mid + half), R), RED.includes(m.kind) ? '#ff4d3d' : '#f2c94c', 13, px, 'stroke-opacity=".6"'); }
+  return h + line(R.pts, '#0b1118', 6, px);
 }
 
 </script>
@@ -1147,21 +1174,6 @@ async function plan() {      // finds or checks the route again after any change
   else { let nm = 0; stops.forEach((p, i) => { if (i) nm += apart(stops[i - 1], p); }); RT.route = { key, pts: stops, nm, checks: [], checked: false }; }
   await save(); render();
 }
-const apart = (a, b) => Math.hypot((a[0] - b[0]) * 60, (a[1] - b[1]) * 60 * Math.cos((a[0] + b[0]) * Math.PI / 360));
-const bearing = (a, b) => (Math.atan2((b[1] - a[1]) * Math.cos((a[0] + b[0]) * Math.PI / 360), b[0] - a[0]) * 180 / Math.PI + 360) % 360;
-function along(nm) {         // position and course some miles into the route
-  const p = RT.route.pts; let d = 0;
-  for (let i = 1; i < p.length; i++) {
-    const L = apart(p[i - 1], p[i]);
-    if (d + L >= nm - 1e-9 && L > 0 || i === p.length - 1) { const f = L ? Math.min(1, Math.max(0, (nm - d) / L)) : 0; return { lat: p[i - 1][0] + (p[i][0] - p[i - 1][0]) * f, lon: p[i - 1][1] + (p[i][1] - p[i - 1][1]) * f, crs: bearing(p[i - 1], p[i]) }; }
-    d += L;
-  }
-}
-function slice(a, b) {       // the bit of the route between two distances
-  const p = RT.route.pts, s = along(a), e = along(b), out = [[s.lat, s.lon]]; let d = 0;
-  for (let i = 1; i < p.length; i++) { d += apart(p[i - 1], p[i]); if (d > a && d < b) out.push(p[i]); }
-  out.push([e.lat, e.lon]); return out;
-}
 
 // ---------------------------------------------------------------- weather
 const wxOk = () => !!(RT.route && RT.wx && RT.wx.key === RT.route.key);
@@ -1313,12 +1325,8 @@ async function go() {
 }
 
 // ---------------------------------------------------------------- drawing
-const line = (pts, col, w, px, more) => '<path d="M' + pts.map(p => proj(p[0], p[1]).map(v => v.toFixed(4)).join(' ')).join('L') + '" fill="none" stroke="' + col + '" stroke-width="' + w * px + '" stroke-linejoin="round" stroke-linecap="round" ' + (more || '') + '/>';
 PAGE.extra = px => {
-  if (!RT.route) return RT.stops.length > 1 ? line(RT.stops.map(s => [s.lat, s.lon]), '#93a3b5', 2, px, 'stroke-dasharray="' + px * 5 + ' ' + px * 6 + '"') : '';
-  const R = RT.route; let h = '';
-  for (const m of R.checks) { const mid = (m.a + m.b) / 2, half = Math.max((m.b - m.a) / 2, px * 5); h += line(slice(Math.max(0, mid - half), Math.min(R.nm, mid + half)), MARK[m.kind][0] === 'd' ? '#ff4d3d' : '#f2c94c', 13, px, 'stroke-opacity=".6"'); }
-  h += line(R.pts, '#0b1118', 6, px);
+  let h = routeBase(RT.route, RT.stops, px); const R = RT.route; if (!R) return h;
   if (ready()) { const rows = trip(RT.dep, model()); rows.forEach((r, i) => { const a = i ? (rows[i - 1].nm + r.nm) / 2 : 0, b = i < rows.length - 1 ? (r.nm + rows[i + 1].nm) / 2 : R.nm; h += line(slice(a, b), windCol(r.ws), 3.5, px); }); }
   else h += line(R.pts, '#e8eef5', 3, px);
   RT.stops.forEach((s, i) => { const [x, y] = proj(s.lat, s.lon); h += '<g class="pin"><circle cx="' + x + '" cy="' + y + '" r="' + px * 11 + '" stroke-width="' + px * 2 + '"/><text x="' + x + '" y="' + y + '" style="font-size:' + px * 12 + 'px">' + (i + 1) + '</text></g>'; });   // on top of the line

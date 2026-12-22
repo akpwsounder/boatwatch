@@ -113,6 +113,7 @@ function drawMap() {
     const [x, y] = proj(here.lat, here.lon);
     h += '<path class="boat" d="M' + x + ' ' + (y - px * 9) + 'L' + (x + px * 6) + ' ' + (y + px * 7) + 'L' + (x - px * 6) + ' ' + (y + px * 7) + 'Z" stroke-width="' + px + '"/>';
   }
+  if (PAGE.under) h += PAGE.under(px);
   B.points.forEach((p, i) => {
     const [x, y] = proj(p.lat, p.lon);
     h += '<g class="pin' + (p.id === SEL ? ' sel' : '') + '"><circle cx="' + x + '" cy="' + y + '" r="' + (px * 11) + '" stroke-width="' + (px * 2) + '"/>'
@@ -194,4 +195,30 @@ function tapMap(ev) {
   const hit = B.points.find(p => { const [a, b] = proj(p.lat, p.lon); return Math.hypot(a - x, b - y) < px * 18; });
   const [lat, lon] = unproj(x, y);
   if (PAGE.tap) PAGE.tap(lat, lon, hit);
+}
+
+// ---------------------------------------------------------------- the planned route, on the Route and Forecasts maps
+// R: the route found ({pts: [[lat, lon]], nm, checks}). The Route page leaves it out to mean its own.
+const apart = (a, b) => Math.hypot((a[0] - b[0]) * 60, (a[1] - b[1]) * 60 * Math.cos((a[0] + b[0]) * Math.PI / 360));
+const bearing = (a, b) => (Math.atan2((b[1] - a[1]) * Math.cos((a[0] + b[0]) * Math.PI / 360), b[0] - a[0]) * 180 / Math.PI + 360) % 360;
+function along(nm, R = RT.route) {         // position and course some miles into the route
+  const p = R.pts; let d = 0;
+  for (let i = 1; i < p.length; i++) {
+    const L = apart(p[i - 1], p[i]);
+    if (d + L >= nm - 1e-9 && L > 0 || i === p.length - 1) { const f = L ? Math.min(1, Math.max(0, (nm - d) / L)) : 0; return { lat: p[i - 1][0] + (p[i][0] - p[i - 1][0]) * f, lon: p[i - 1][1] + (p[i][1] - p[i - 1][1]) * f, crs: bearing(p[i - 1], p[i]) }; }
+    d += L;
+  }
+}
+function slice(a, b, R = RT.route) {       // the bit of the route between two distances
+  const p = R.pts, s = along(a, R), e = along(b, R), out = [[s.lat, s.lon]]; let d = 0;
+  for (let i = 1; i < p.length; i++) { d += apart(p[i - 1], p[i]); if (d > a && d < b) out.push(p[i]); }
+  out.push([e.lat, e.lon]); return out;
+}
+const line = (pts, col, w, px, more) => '<path d="M' + pts.map(p => proj(p[0], p[1]).map(v => v.toFixed(4)).join(' ')).join('L') + '" fill="none" stroke="' + col + '" stroke-width="' + w * px + '" stroke-linejoin="round" stroke-linecap="round" ' + (more || '') + '/>';
+const RED = ['land', 'shallow', 'nochart'];      // kinds of chart check drawn in red; the rest are yellow
+function routeBase(R, stops, px) {              // stretches to look at, and a dark edge for the line. Dashed until a route is found.
+  if (!R) return stops.length > 1 ? line(stops.map(s => [s.lat, s.lon]), '#93a3b5', 2, px, 'stroke-dasharray="' + px * 5 + ' ' + px * 6 + '"') : '';
+  let h = '';
+  for (const m of R.checks || []) { const mid = (m.a + m.b) / 2, half = Math.max((m.b - m.a) / 2, px * 5); h += line(slice(Math.max(0, mid - half), Math.min(R.nm, mid + half), R), RED.includes(m.kind) ? '#ff4d3d' : '#f2c94c', 13, px, 'stroke-opacity=".6"'); }
+  return h + line(R.pts, '#0b1118', 6, px);
 }

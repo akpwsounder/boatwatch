@@ -103,6 +103,37 @@ PAGE.extra = px => allStations().map(s => {
   return '<g class="stn' + (none ? ' none' : use ? ' use' : '') + '"><path d="M' + x + ' ' + (y - r) + 'L' + (x + r) + ' ' + y + 'L' + x + ' ' + (y + r) + 'L' + (x - r) + ' ' + y + 'Z" stroke-width="' + (px * 2) + '"/>'
     + (VB[2] < 160 ? '<text x="' + x + '" y="' + (y + px * 21) + '" text-anchor="middle" style="font-size:' + (px * 11) + 'px;stroke-width:' + (px * 3) + 'px">' + esc(s.name.split(',')[0]) + '</text>' : '') + '</g>';
 }).join('');
+// The route from the Route tab, drawn under the points. Read again whenever this page comes back into view.
+let ROUTE = { stops: [], route: null }, routeText = '';
+async function loadRoute() {
+  try {
+    const d = await getJSON('/rt/data', { timeout: 15000 }), t = JSON.stringify([d.stops, d.route, d.dep, d.kt]);
+    if (t === routeText) return;
+    routeText = t; ROUTE = { stops: Array.isArray(d.stops) ? d.stops : [], route: d.route && d.route.pts && d.route.pts.length > 1 ? d.route : null, dep: d.dep, kt: d.kt };
+  } catch (e) { return; }
+  renderRoute(); drawMap();
+}
+const stopName = i => /^Point \d+$/.test(ROUTE.stops[i].name) ? (i === 0 ? 'Route start' : i === ROUTE.stops.length - 1 ? 'Route end' : 'Route stop ' + i) : ROUTE.stops[i].name;
+PAGE.under = px => {
+  const S = ROUTE.stops; if (S.length < 2) return '';
+  const right = x => x > VB[0] + VB[2] * 0.65;       // near the right edge: name on the left
+  let h = routeBase(ROUTE.route, S, px); if (ROUTE.route) h += line(ROUTE.route.pts, '#e8eef5', 3, px);
+  S.forEach((s, i) => { const [x, y] = proj(s.lat, s.lon); h += '<circle cx="' + x + '" cy="' + y + '" r="' + px * 6 + '" fill="#0b1118" stroke="#e8eef5" stroke-width="' + px * 2.5 + '"/>' + (B.points.some(p => apart([p.lat, p.lon], [s.lat, s.lon]) < px * 14) ? '' : '<text class="rlab" x="' + (x + px * (right(x) ? -10 : 10)) + '" y="' + (y + px * 4) + '" text-anchor="' + (right(x) ? 'end' : 'start') + '" style="font-size:' + px * 12 + 'px;stroke-width:' + px * 3 + 'px">' + esc(stopName(i)) + '</text>'); });
+  return h;
+};
+function renderRoute() {
+  const S = ROUTE.stops, R = ROUTE.route; $('rtBox').hidden = S.length < 2; if (S.length < 2) return;
+  const red = R && (R.checks || []).some(m => RED.includes(m.kind));
+  $('rtNote').innerHTML = '<b>Route:</b> ' + esc(stopName(0)) + ' to ' + esc(stopName(S.length - 1)) + (R ? ', ' + Math.round(R.nm) + ' nm' : ', not worked out yet') + (R && ROUTE.kt > 0 && ROUTE.dep > now() ? '. Leave ' + dayhm(ROUTE.dep) + ' at ' + ROUTE.kt + ' kt' : '') + '. ' + (red ? '<b style="color:var(--alarm)">Red stretches cross land, shallow or uncharted water.</b> ' : '') + 'Change it on the <a href="/route" style="color:#7cc4ff">Route</a> tab.';
+}
+function addStops() {        // forecast points at the route's stops, so this tab's charts cover it too
+  const want = ROUTE.stops.map((s, i) => ({ s, name: stopName(i) })).filter(o => !B.points.some(p => apart([p.lat, p.lon], [o.s.lat, o.s.lon]) < 0.3)), room = MAX_POINTS - B.points.length;
+  if (!want.length) { toast('Every route stop already has a point'); return; }
+  if (!room) { toast('Up to ' + MAX_POINTS + ' points. Remove one first.', true); return; }
+  const add = want.slice(0, room).map((o, i) => ({ id: 'p' + Date.now().toString(36) + i, name: o.name, lat: Math.round(o.s.lat * 1e4) / 1e4, lon: Math.round(o.s.lon * 1e4) / 1e4, added: Math.round(now()) }));
+  B.points.push(...add); SEL = add[0].id; keep(true); render();
+  toast('Added ' + add.length + ' point' + (add.length > 1 ? 's' : '') + (want.length > room ? ' (no room for the rest)' : '') + '. Tap Download to get the forecast.');
+}
 const nmApart = (a, b) => Math.hypot((a.lat - b.lat) * 60, (a.lon - b.lon) * 60 * Math.cos(a.lat * Math.PI / 180));
 function stationWords(id) {
   const d = stationData(id), m = stationMiss(id), s = allStations().find(x => x.id === id), p = B.points.find(x => x.id === SEL), x = d && summary(id);
@@ -393,6 +424,9 @@ function wire() {
     if (a === 'toggle') useStation(STSEL, B.st_off.includes(STSEL));
   };
   $('zGulf').onclick = () => fitView('gulf');
+  $('bRtFit').onclick = () => { const p = ROUTE.route ? ROUTE.route.pts : ROUTE.stops.map(s => [s.lat, s.lon]), la = p.map(q => q[0]), lo = p.map(q => q[1]); goTo([Math.min(...la) - 0.03, Math.min(...lo) - 0.06, Math.max(...la) + 0.03, Math.max(...lo) + 0.06]); };
+  $('bRtAdd').onclick = addStops;
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) loadRoute(); }); window.addEventListener('pageshow', ev => { if (ev.persisted) loadRoute(); });
   $('bBoat').onclick = async () => {
     try { const o = await getJSON('/fc/obs?days=1', { timeout: 20000 }); HERE = o.here; } catch (e) {}
     if (!HERE) { toast('No recent GPS position on the boat device', true); return; }
@@ -432,6 +466,6 @@ function wire() {
   await load();
   if (!VB) fitView('sound');
   SEL = B.points.length ? B.points[0].id : null;
-  render(); BWImagery.load().then(i => { if (i.job) IMG = i; drawMap(); });
+  render(); loadRoute(); BWImagery.load().then(i => { if (i.job) IMG = i; drawMap(); });
   try { const o = await getJSON('/fc/obs?days=1', { timeout: 20000 }); HERE = o.here; drawMap(); } catch (e) {}
 })();
