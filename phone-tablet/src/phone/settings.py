@@ -62,7 +62,7 @@ S("wind_repeat_min", 5, 1, 60, 1, "min", "Wind alarm", "Pause between bursts",
   "Quiet time between bursts while it's still too windy.")
 S("wind_snooze_min", 15, 1, 120, 1, "min", "Wind alarm", "Silence lasts", "Quiet time after you tap Silence.")
 S("wind_stale_min", 5, 1, 60, 1, "min", "Wind alarm", "No data alarm after",
-  "Alarm if the weather station stops sending for this long.")
+  "Alarm if the weather station sends nothing for this long, counted from the last reading or from when the alarm was started. With Monitor it's a quiet notification instead, once readings stop.")
 
 # ---- Anchor alarm
 S("anchor_check_sec", 15, 5, 120, 1, "s", "Anchor alarm", "GPS check every",

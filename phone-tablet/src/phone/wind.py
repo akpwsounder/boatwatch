@@ -97,7 +97,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+def monitor_notice(last, shown):
+    """Monitor has no alarms, so when readings stop it shows one quiet notification, cleared when
+    they come back. Only after at least one reading, so opening the dashboard away from the
+    station (to plan a trip) doesn't bring it up. Returns whether it's showing."""
+    late = last is not None and time.time() - last > settings.get("wind_stale_min") * 60
+    if late and not shown:
+        since = time.strftime("%I:%M %p", time.localtime(last)).lstrip("0")
+        run("termux-notification", "--id", "winddata", "--title", "No wind data since " + since,
+            "--content", "Monitor stopped getting readings from the weather station. Monitor has no alarms, so this won't sound.",
+            "--priority", "low", "--alert-once")
+        print(time.strftime("%I:%M:%S %p").lstrip("0"), "no wind data since", since, flush=True)
+    elif shown and not late:
+        run("termux-notification-remove", "winddata")
+        print(time.strftime("%I:%M:%S %p").lstrip("0"), "wind data is back", flush=True)
+    return late
+
 def alarm_loop():
+    started = time.time()     # no reading yet: the no data time counts from here
+    notice = False
     quiet_until = 0
     rounds = 0
     alarming = False
@@ -120,9 +138,11 @@ def alarm_loop():
             continue
         with lock:
             gust, wind, last = state["gust"], state["wind"], state["last"]
+        if MONITOR:
+            notice = monitor_notice(last, notice)
         reasons = []
-        if last is not None and not MONITOR:
-            if time.time() - last > settings.get("wind_stale_min") * 60:
+        if not MONITOR:
+            if time.time() - (started if last is None else last) > settings.get("wind_stale_min") * 60:
                 reasons.append("No data from weather station")
             else:
                 if gust is not None and gust >= GUST_KT:
@@ -199,6 +219,7 @@ def advise(adv, sounded, shown):
         run(*(base + ["--alert-once"]))
     return text
 
+run("termux-notification-remove", "winddata")   # left by a Monitor that was replaced or stopped
 boatstatus.session_volume(settings.get("alarm_volume"))
 threading.Thread(target=alarm_loop, daemon=True).start()
 threading.Thread(target=wx_loop, daemon=True).start()

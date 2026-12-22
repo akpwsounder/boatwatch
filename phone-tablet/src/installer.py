@@ -123,7 +123,7 @@ def phone():
         + DASH + "termux-wake-lock\npython ~/fixip.py --quiet\npython ~/wind.py monitor\n")
     btn(os.path.join(SC, "Wind-Stop"), "pkill -f wind.py\nrm -f ~/.hb_wind ~/.resume_wind ~/.wind_limits ~/.alarm_wind\n"
         "termux-notification-remove windalarm\ntermux-notification-remove windstatus\n"
-        "termux-notification-remove wxadvisory\nrm -f ~/.wx_state\n"
+        "termux-notification-remove wxadvisory\ntermux-notification-remove winddata\nrm -f ~/.wx_state\n"
         "cd ~ && python -c \"import boatstatus; boatstatus.clear('wind')\"\n" + STOP_TAIL + "echo Wind alarm stopped\n")
     btn(os.path.join(SC, "Anchor-Set"), "pkill -f anchor.py\ntermux-wake-lock\n" + WD + DASH + "python ~/anchor.py\n")
     btn(os.path.join(SC, "Anchor-Stop"), "pkill -f anchor.py\nrm -f ~/.anchor_radius ~/.anchor_pos ~/.hb_anchor ~/.resume_anchor ~/.alarm_anchor\n"
